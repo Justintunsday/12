@@ -3,7 +3,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const source = fs.readFileSync(path.join(__dirname, 'fireflies.user.js'), 'utf8');
-assert(source.includes('// @version      1.3'));
+assert(source.includes('// @version      1.3.1'));
 assert(source.includes('// @connect      api.deepseek.com'));
 assert(source.includes('// @inject-into  content'));
 assert(!/sk-[a-zA-Z0-9]{16,}/.test(source));
@@ -243,5 +243,33 @@ context.document.querySelectorAll = () => [];
   assert.equal(attrs.has('target'), false);
   assert.equal(tabRes.status, 'attempted');
 
-  console.log('wBlock v1.3 metadata, validation, discovery, double-confirm (modal/inline/morph/2-step), extended learning and cancellation checks passed.');
+  // Verify standalone 阅读与观看 button outside extended container + document bubble preventDefault
+  const docListeners = [];
+  context.document.addEventListener = (ev, fn) => { if (ev === 'click') docListeners.push(fn); };
+  context.document.removeEventListener = (ev, fn) => { const i = docListeners.indexOf(fn); if (i >= 0) docListeners.splice(i, 1); };
+  let appSawPrevented = null, appHit = false, navBlocked = false;
+  const rwBtn = {
+    tagName: 'A', innerText: '阅读与观看', disabled: false, hidden: false,
+    getAttribute: (k) => k === 'href' ? 'https://chiculture.org.hk/tc/video-1' : null,
+    click() {
+      const evt = {defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }};
+      // Delegated app listener (e.g. React/Vue root) runs BEFORE document bubble listener
+      appSawPrevented = evt.defaultPrevented;
+      if (!evt.defaultPrevented) { appHit = true; extStage = 'done'; }
+      for (const fn of docListeners.slice()) fn(evt);
+      navBlocked = evt.defaultPrevented;
+    }
+  };
+  extStage = 'expanded';
+  context.document.querySelectorAll = (sel) => sel.includes('input[type="submit"]') ? [rwBtn] : [];
+  context.setAutoRunning(true);
+  const rwRes = await context.handleExtendedLearning('/app/assignments/2026-10-10', '视频文章', 'stay', 1, true);
+  assert.equal(rwRes.status, 'confirmed');
+  assert.equal(appSawPrevented, false);
+  assert.equal(appHit, true);
+  assert.equal(navBlocked, true);
+  assert.equal(rwRes.url, 'https://chiculture.org.hk/tc/video-1');
+  assert.equal(docListeners.length, 0);
+
+  console.log('wBlock v1.3.1 metadata, validation, discovery, double-confirm (modal/inline/morph/2-step), extended learning (阅读与观看/delegated stay/same-origin/window.open/newtab) and cancellation checks passed.');
 })().catch((error) => {console.error(error); process.exitCode = 1;});

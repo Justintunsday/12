@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Fireflies Reading Assistant
 // @namespace    https://github.com/Justintunsday/pianpianliuying
-// @version      1.3
+// @version      1.3.1
 // @description  Fully automatic multi-article Fireflies assistant powered by DeepSeek (double-confirm submit and +10 extended learning handling).
 // @match        https://fireflies.chiculture.org.hk/app/*
 // @run-at       document-idle
@@ -273,8 +273,9 @@ async function fillPage(source, choices) {
   const ACTION_SEL = 'button,input[type="submit"],input[type="button"],[role="button"],a';
   const DIALOG_SEL = '[role="dialog"],[role="alertdialog"],[aria-modal="true"],.modal,.modal-dialog,.modal-content,.swal2-container,.swal-modal,.swal-overlay,.ant-modal,.el-dialog,.v-dialog,.popup,.confirm-modal,.confirm-dialog,dialog[open]';
   const CF_S = "[確确][認认定]";
-  const EXT_S = "延伸(?:[學学][習习]|[閱阅][讀读])";
   const RD_S = "[閱阅][讀读]";
+  const EXT_S = `[延衍]伸(?:[學学][習习]|${RD_S})`;
+  const RW_S = `${RD_S}\\s*[與与及和]\\s*[觀观]看`;
   const rx = (s, f) => new RegExp(s, f);
   const CANCEL_BTN_RE = /(?:再看一[遍次]|重新[檢检]查|返回(?:[檢检]查|修改)|取消|[關关][閉闭]|Cancel|Close|Back|^否$|^No$)/i;
   const EXPLICIT_CONFIRM_RE = rx(`^(?:(?:${CF_S}|是的?|[繼继][續续])[,，\\s]*[並并]?(?:提交|交卷)(?:答案)?|Confirm\\s+Submit|Yes,?\\s+Submit)$`, "i");
@@ -284,11 +285,12 @@ async function fillPage(source, choices) {
   const OPEN_CONFIRM_RE = rx(`(?:是否${CF_S}提交|再看一[遍次])`);
   const POST_SUBMIT_RE = rx(`正[確确]答案|得分|答[對对]|已完成|提交成功|已提交|[總总]分|分[數数]|成[績绩]|回到文章|${EXT_S}|[詞词]句一分[鐘钟]`);
   const EXT_KW_RE = rx(EXT_S);
+  const RW_RE = rx(RW_S);
   const EXT_DONE_RE = rx(`(?:已(?:[獲获]得?|[領领]取|完成|${RD_S}|查看).{0,10}(?:${EXT_S}|[額额]外\\s*10\\s*分)|${EXT_S}.{0,10}(?:已(?:[獲获]得?|[領领]取|完成|${RD_S}|查看)|✓|✔))`, "i");
   const EXT_TOGGLE_RE = rx(`(?:(?:下拉|[點点][擊击])?查看|展[開开]|[顯显]示).{0,4}${EXT_S}`);
   const BACK_TO_ARTICLE_RE = rx(`^(?:回到文章|返回文章|查看(?:答案|文章)|核[對对]答案|[繼继][續续]${RD_S}|前往[進进][階阶]${RD_S})$`);
-  const EXT_ACTION_RE = rx(`(?:${EXT_S}|前往(?:${RD_S}|[學学][習习])|[開开]始${RD_S}|[進进]入${RD_S}|${RD_S}(?:原文|更多)|查看[詳详]情|了解更多|立即查看|[點点][擊击]前往|打[開开](?:連結|链接))`);
-  const NAV_IGNORE_RE = /(?:私[隱隐]|[隱隐]私|[條条]款|免[責责]|版[權权]|[聯联][絡络]|關於|关于|公告|常[見见]|使用及操作|[獎奖][勵励]|排名|[龍龙]虎榜|[帳账][戶户]|登出|退出)/;
+  const EXT_ACTION_RE = rx(`(?:${RW_S}|${EXT_S}|前往(?:${RD_S}|[學学][習习])|[開开]始${RD_S}|[進进]入${RD_S}|${RD_S}(?:原文|更多)|查看[詳详]情|了解更多|立即查看|[點点][擊击]前往|打[開开](?:連結|链接))`);
+  const NAV_IGNORE_RE = /(?:私[隱隐]|[隱隐]私|[條条]款|免[責责]|版[權权]|[聯联][絡络]|公告|常[見见]|排名|[龍龙]虎榜|[帳账][戶户]|登出|退出)/;
 
   const isVisible = (n) => {
     if (!n || n.hidden || n.getAttribute?.("aria-hidden") === "true" || n.closest?.('[hidden],[aria-hidden="true"]')) return false;
@@ -445,13 +447,13 @@ async function fillPage(source, choices) {
       for (const n of qAct(box)) {
         if (!ok(n)) continue;
         const p = parseHttpUrl(n.getAttribute?.("href") || ""), l = buttonLabel(n);
-        const s = p?.external ? 5 : (p && normalizePath(p.url.pathname) !== curPath && normalizePath(p.url.pathname) !== "/app/assignments") ? 4 : (EXT_ACTION_RE.test(l) && !EXT_TOGGLE_RE.test(l)) ? 3 : 0;
+        const s = RW_RE.test(l) ? 6 : p?.external ? 5 : (p && normalizePath(p.url.pathname) !== curPath && normalizePath(p.url.pathname) !== "/app/assignments") ? 4 : (EXT_ACTION_RE.test(l) && !EXT_TOGGLE_RE.test(l)) ? 3 : 0;
         if (s) scored.push({n, s});
       }
     }
     if (scored.length) return scored.sort((a, b) => b.s - a.s)[0].n;
     const all = qAct().filter(ok);
-    return all.find((n) => {
+    return all.find((n) => RW_RE.test(buttonLabel(n))) || all.find((n) => {
       const p = parseHttpUrl(n.getAttribute?.("href") || ""), l = buttonLabel(n);
       return p?.external && /(?:^|\.)chiculture\.org\.hk$/i.test(p.url.hostname) && (EXT_KW_RE.test(l) || rx(`[專专][題题]|了解更多|${RD_S}|前往|查看`).test(l));
     }) || all.find((n) => EXT_KW_RE.test(buttonLabel(n)) && !EXT_TOGGLE_RE.test(buttonLabel(n)) && !(n.getAttribute?.("href") || "").startsWith("#")) || null;
@@ -482,6 +484,7 @@ async function fillPage(source, choices) {
       if (isDone()) { await saveExt("", true); return {status: "confirmed"}; }
       toggle = findExtendedToggle(seen);
       action = findExtendedAction(seen);
+      if (action && RW_RE.test(buttonLabel(action))) { toggle = null; break; }
       if (toggle || action) break;
       const back = !backed && qAct().find((n) => isVisible(n) && isEnabledButton(n) && isSafeSameOrigin(n) && !inChrome(n) && !seen.has(n) && BACK_TO_ARTICLE_RE.test(buttonLabel(n)));
       if (back) { backed = true; seen.add(back); clickNode(back); await sleep(500); continue; }
@@ -503,16 +506,17 @@ async function fillPage(source, choices) {
     let captured = "";
     if (mode === "stay") {
       const origOpen = window.open, block = (e) => e.preventDefault?.();
-      if (isLink) action.addEventListener?.("click", block, {once: true});
+      const evtTarget = typeof document.addEventListener === "function" ? document : action;
+      if (isLink) evtTarget.addEventListener?.("click", block, {once: true});
       try { window.open = (u) => { const p = parseHttpUrl(u); if (p) captured = p.url.href; return null; }; } catch {}
       try {
         if (parsed && !parsed.external && href !== location.href && typeof fetch === "function") {
           const c = typeof AbortController === "function" ? new AbortController() : null, t = c ? setTimeout(() => c.abort(), 3000) : null;
           await fetch(href, {credentials: "same-origin", redirect: "manual", ...(c ? {signal: c.signal} : {})}).catch(() => {}).finally(() => t && clearTimeout(t));
         }
-        clickNode(action); await sleep(800);
+        clickNode(action); await sleep(1000);
       } finally {
-        if (isLink) action.removeEventListener?.("click", block);
+        if (isLink) evtTarget.removeEventListener?.("click", block);
         try { window.open = origOpen; } catch {}
       }
     } else if (mode === "newtab") {
@@ -1163,7 +1167,7 @@ async function fillPage(source, choices) {
     host.id = hostId;
     document.documentElement.append(host);
     root = host.attachShadow({mode: "closed"});
-    root.innerHTML = `<style>:host{all:initial;position:fixed;z-index:2147483646;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#24392f;text-size-adjust:100%}*{box-sizing:border-box}button,input,select{font:inherit;font-size:16px}button{border:1px solid #2c5c42;border-radius:8px;padding:10px 12px;background:#2c5c42;color:#fff;min-height:44px;cursor:pointer}button:disabled{opacity:.45}button.secondary{background:#fff;color:#2c5c42;border-color:#bbc9bb}button.danger{background:#a53528;border-color:#a53528;color:#fff}#panel{width:calc(100vw - 24px);max-width:440px;max-height:72vh;max-height:72dvh;overflow:auto;overflow-wrap:anywhere;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#fafbf6;border:1px solid #c6d1bf;border-radius:14px;padding:16px;box-shadow:0 8px 32px #0003;line-height:1.5}header,.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}header strong{flex:1;font-size:18px}.actions{margin:12px 0}summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}#analysis,#extendedBox{border-top:1px solid #dfe6d8;margin-top:12px}#status{padding:10px;background:#eaf2e5;border-radius:8px;white-space:pre-wrap;font-size:14px}#status.error{background:#fff0ea;color:#903e27}#autoProgress{padding:6px 10px;background:#f0f4eb;border-radius:6px;font-size:13px;color:#3d5847;margin:8px 0}#title{font-size:17px}label{display:block;margin-top:12px}label.check{display:flex;align-items:center;gap:8px;font-size:14px}input:not([type=checkbox]),select{display:block;width:100%;border:1px solid #bdc9bb;border-radius:6px;background:#fff;color:#24392f;padding:10px;margin:5px 0;min-height:44px}h3{font-size:15px;margin:8px 0;white-space:pre-wrap}p{margin:8px 0}.answer{border-top:1px solid #dfe6d8;padding:10px 0;font-size:14px}.ext{font-size:13px;margin:6px 0}.ext a{color:#2c5c42}.choice{font-weight:600}.reason{white-space:pre-wrap}.muted{font-size:12px;color:#63745e}.low{color:#a04c26}[hidden]{display:none!important}</style><button id="launcher">答题助手</button><section id="panel" hidden role="dialog" aria-label="篇篇流萤答题助手"><header><strong>篇篇流萤 · 1.3</strong><button id="close" class="secondary">收起</button></header><details id="settings"><summary>DeepSeek 设置</summary><label>API Key<input id="key" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label><label>模型<input id="model" value="deepseek-flash" autocapitalize="none" autocorrect="off" spellcheck="false"></label><label class="check"><input id="autoOnOpen" type="checkbox"> 打开题目页自动开始</label><label class="check"><input id="autoContinue" type="checkbox" checked> 完成后自动下一篇</label><label class="check"><input id="autoExtended" type="checkbox" checked> 自动处理延伸学习(+10分)</label><label>延伸学习跳转<select id="extendedMode"><option value="stay">不跳转(推荐)</option><option value="newtab">新标签页打开</option><option value="navigate">允许直接跳转</option></select></label><div class="actions"><button id="save">保存设置</button><button id="forget" class="secondary">清除密钥</button></div><p class="muted">${bookmarklet ? "密钥仅存于当前页面内存。" : "存入 wBlock 存储。"}仅发送文章与题目至 DeepSeek。</p></details><div class="actions"><button id="auto">开始全自动</button><button id="skip" class="secondary" hidden>跳过本篇继续</button><button id="read" class="secondary">读取题目</button><button id="solve" class="secondary" disabled>分析答案</button><button id="fill" class="secondary" disabled>一键勾选</button><button id="cancel" class="secondary" hidden>取消</button></div><p id="autoProgress" hidden></p><p id="status" role="status" aria-live="polite">请打开任务列表或题目页。</p><h2 id="title"></h2><label id="reviewLabel" hidden><input id="review" type="checkbox"> 我已核对低置信度答案</label><details id="analysis" hidden><summary>答案分析</summary><div id="answers"></div></details><details id="extendedBox" hidden><summary id="extendedSummary">延伸学习记录</summary><div id="extendedList"></div><div class="actions"><button id="clearExt" class="secondary" type="button">清空记录</button></div></details><p class="muted">全自动勾选、确认提交并尝试延伸学习；&lt;80%暂停核对。</p></section>`;
+    root.innerHTML = `<style>:host{all:initial;position:fixed;z-index:2147483646;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#24392f;text-size-adjust:100%}*{box-sizing:border-box}button,input,select{font:inherit;font-size:16px}button{border:1px solid #2c5c42;border-radius:8px;padding:10px 12px;background:#2c5c42;color:#fff;min-height:44px;cursor:pointer}button:disabled{opacity:.45}button.secondary{background:#fff;color:#2c5c42;border-color:#bbc9bb}button.danger{background:#a53528;border-color:#a53528;color:#fff}#panel{width:calc(100vw - 24px);max-width:440px;max-height:72vh;max-height:72dvh;overflow:auto;overflow-wrap:anywhere;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#fafbf6;border:1px solid #c6d1bf;border-radius:14px;padding:16px;box-shadow:0 8px 32px #0003;line-height:1.5}header,.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}header strong{flex:1;font-size:18px}.actions{margin:12px 0}summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}#analysis,#extendedBox{border-top:1px solid #dfe6d8;margin-top:12px}#status{padding:10px;background:#eaf2e5;border-radius:8px;white-space:pre-wrap;font-size:14px}#status.error{background:#fff0ea;color:#903e27}#autoProgress{padding:6px 10px;background:#f0f4eb;border-radius:6px;font-size:13px;color:#3d5847;margin:8px 0}#title{font-size:17px}label{display:block;margin-top:12px}label.check{display:flex;align-items:center;gap:8px;font-size:14px}input:not([type=checkbox]),select{display:block;width:100%;border:1px solid #bdc9bb;border-radius:6px;background:#fff;color:#24392f;padding:10px;margin:5px 0;min-height:44px}h3{font-size:15px;margin:8px 0;white-space:pre-wrap}p{margin:8px 0}.answer{border-top:1px solid #dfe6d8;padding:10px 0;font-size:14px}.ext{font-size:13px;margin:6px 0}.ext a{color:#2c5c42}.choice{font-weight:600}.reason{white-space:pre-wrap}.muted{font-size:12px;color:#63745e}.low{color:#a04c26}[hidden]{display:none!important}</style><button id="launcher">答题助手</button><section id="panel" hidden role="dialog" aria-label="篇篇流萤答题助手"><header><strong>篇篇流萤 · 1.3.1</strong><button id="close" class="secondary">收起</button></header><details id="settings"><summary>DeepSeek 设置</summary><label>API Key<input id="key" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label><label>模型<input id="model" value="deepseek-flash" autocapitalize="none" autocorrect="off" spellcheck="false"></label><label class="check"><input id="autoOnOpen" type="checkbox"> 打开题目页自动开始</label><label class="check"><input id="autoContinue" type="checkbox" checked> 完成后自动下一篇</label><label class="check"><input id="autoExtended" type="checkbox" checked> 自动处理延伸学习(+10分)</label><label>延伸学习跳转<select id="extendedMode"><option value="stay">不跳转(推荐)</option><option value="newtab">新标签页打开</option><option value="navigate">允许直接跳转</option></select></label><div class="actions"><button id="save">保存设置</button><button id="forget" class="secondary">清除密钥</button></div><p class="muted">${bookmarklet ? "密钥仅存于当前页面内存。" : "存入 wBlock 存储。"}仅发送文章与题目至 DeepSeek。</p></details><div class="actions"><button id="auto">开始全自动</button><button id="skip" class="secondary" hidden>跳过本篇继续</button><button id="read" class="secondary">读取题目</button><button id="solve" class="secondary" disabled>分析答案</button><button id="fill" class="secondary" disabled>一键勾选</button><button id="cancel" class="secondary" hidden>取消</button></div><p id="autoProgress" hidden></p><p id="status" role="status" aria-live="polite">请打开任务列表或题目页。</p><h2 id="title"></h2><label id="reviewLabel" hidden><input id="review" type="checkbox"> 我已核对低置信度答案</label><details id="analysis" hidden><summary>答案分析</summary><div id="answers"></div></details><details id="extendedBox" hidden><summary id="extendedSummary">延伸学习记录</summary><div id="extendedList"></div><div class="actions"><button id="clearExt" class="secondary" type="button">清空记录</button></div></details><p class="muted">全自动勾选、确认提交并尝试延伸学习；&lt;80%暂停核对。</p></section>`;
     const openPanel = async () => {
       el("panel").hidden = false; el("launcher").hidden = true;
       if (!autoRunning && (!assignment || assignment.url !== location.href)) await readAssignment();

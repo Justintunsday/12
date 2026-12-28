@@ -1,4 +1,4 @@
-# wBlock for iOS 1.3
+# wBlock for iOS 1.3.1
 
 A userscript edition of Fireflies Reading Assistant for Safari on iPhone and iPad with **multi-article full-auto mode**, **double-confirmation auto-submit**, and **+10 extended learning handling**. It uses wBlock's GM request and storage APIs, with a collapsible panel on Fireflies `/app/*` pages.
 
@@ -17,8 +17,8 @@ The same source also builds the [Android Chrome/Edge bookmarklet](../android/REA
 6. Tap **开始全自动** (Start full-auto) on the assignment list or any assignment page:
    - On a list page, it discovers unfinished assignments and navigates through them one by one.
    - On each assignment page, it waits for the article and options to load, calls DeepSeek, selects all answers, submits the form (handling modal, inline non-modal, morphing, and multi-step double confirmations while ignoring **再看一遍** / cancel buttons), and automatically moves to the next unfinished assignment.
-   - After submission, **自动处理延伸学习(+10分)** (enabled by default) returns to the article (**回到文章**) if needed, expands **下拉查看延伸学习**, and triggers the extended-learning link/button. Choose how redirects are handled under **延伸学习跳转**:
-     - **不跳转(推荐)** (`stay`, default): fires click handlers, captures `window.open` targets, sends same-origin redirect requests with `redirect: "manual"`, prevents leaving the current tab so batch runs keep going, and records external links in **延伸学习记录** (labeled `[已确认+10]` or `[待核对]`).
+   - After submission, **自动处理延伸学习(+10分)** (enabled by default) returns to the article (**回到文章**) if needed, expands **下拉查看延伸学习**, and prioritizes the **閱讀與觀看 / 阅读与观看** button/link (falling back to other extended-learning links). Choose how redirects are handled under **延伸学习跳转**:
+     - **不跳转(推荐)** (`stay`, default): intercepts navigation at the `document` bubble phase so delegated framework click handlers still run, captures `window.open` targets, sends same-origin redirect requests with `redirect: "manual"`, keeps the current tab open, and records links in **延伸学习记录** (labeled `[已确认+10]` or `[待核对]`).
      - **新标签页打开** (`newtab`): temporarily sets `target="_blank" rel="noopener"` and clicks (mobile browsers may block popups).
      - **允许直接跳转** (`navigate`): saves progress before clicking so wBlock can resume the queue when you return to Fireflies (best for single articles).
    - By default on wBlock, **打开题目页自动开始** (auto-start on opening an unanswered assignment), **完成后自动下一篇** (auto-continue to next article), and **自动处理延伸学习(+10分)** are enabled once an API key is saved.

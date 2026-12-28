@@ -1,4 +1,4 @@
-# Android Chrome / Edge 1.3
+# Android Chrome / Edge 1.3.1
 
 Use Fireflies Reading Assistant directly in the signed-in assignment tab in Android Chrome or Edge. This edition is a bookmarklet: a saved bookmark whose URL starts with `javascript:`. It bundles the assistant's code and calls DeepSeek directly, without installing an extension or fetching executable code from a remote server.
 
@@ -10,7 +10,7 @@ Use Fireflies Reading Assistant directly in the signed-in assignment tab in Andr
 4. Open `https://fireflies.chiculture.org.hk/`, complete verification and sign in manually, then open the assignment list or an assignment page under `/app/`.
 5. With that page displayed, tap the address bar, type **Fireflies Assistant**, and tap the saved bookmark suggestion. Opening it through **Bookmarks** is another option if your browser permits bookmarklets there. The assistant opens over the page.
 6. Enter your own API key in **DeepSeek 设置** (Settings). **保存设置** (Save settings) retains it for the current page only. The default model is `deepseek-flash`; use a model available to your account.
-7. Tap **开始全自动** (Start full-auto) to automatically read, analyze, select, submit (handling modal, inline non-modal, morphing, and multi-step double confirmations while ignoring **再看一遍**), and handle **+10 extended learning** (default **不跳转(推荐)** triggers click handlers without leaving the tab and records links in **延伸学习记录**, labeled `[已确认+10]` or `[待核对]`), continuing across articles in-page. Or use **分析答案** and **一键勾选** for manual step-by-step review without auto-submission.
+7. Tap **开始全自动** (Start full-auto) to automatically read, analyze, select, submit (handling modal, inline non-modal, morphing, and multi-step double confirmations while ignoring **再看一遍**), and handle **+10 extended learning** (prioritizing **閱讀與觀看 / 阅读与观看**; default **不跳转(推荐)** intercepts navigation at the `document` bubble phase so delegated click handlers still run and records links in **延伸学习记录**, labeled `[已确认+10]` or `[待核对]`), continuing across articles in-page. Or use **分析答案** and **一键勾选** for manual step-by-step review without auto-submission.
 
 For a copy button, download the repository ZIP from GitHub's **Code → Download ZIP**, extract it, and open `android/install.html` in the browser. That file works without hosting. If clipboard permission is unavailable for a local file, the button selects the code for manual copying. GitHub's source-file view does not run the HTML installer.
 

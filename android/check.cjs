@@ -213,7 +213,7 @@ async function run(browser, platform) {
         const extHtml = info.done && info.extUrl ?
           ('<section id="adv"><h3>進階閱讀</h3>' +
             (info.extExpanded
-              ? '<div class="ext-sec"><h4>延伸學習</h4><a id="ext-link" href="' + info.extUrl + '">' + (info.extConfirm ? '前往延伸學習' : '延伸閱讀') + '</a></div>'
+              ? '<div class="ext-sec"><h4>延伸學習</h4><a id="ext-link" href="' + info.extUrl + '">' + (info.extConfirm ? '閱讀與觀看' : '延伸閱讀') + '</a></div>'
               : '<button type="button" id="ext-toggle" aria-expanded="false">下拉查看延伸學習</button>') +
           '</section>') : '';
         app.innerHTML =
@@ -255,11 +255,12 @@ async function run(browser, platform) {
         document.getElementById('confirm-ok').addEventListener('click', finishSubmit);
         const toggle = document.getElementById('ext-toggle');
         if (toggle) toggle.addEventListener('click', () => { info.extExpanded = true; render(); });
-        const extLink = document.getElementById('ext-link');
-        if (extLink) extLink.addEventListener('click', () => {
-          window.extendedClicks.push(p);
-          if (info.extConfirm) { info.extDone = true; render(); }
-        });
+        app.onclick = (e) => {
+          if (e.target && e.target.id === 'ext-link' && !e.defaultPrevented) {
+            window.extendedClicks.push(p);
+            if (info.extConfirm) { info.extDone = true; render(); }
+          }
+        };
       }
       render();
     </script></body></html>`;
