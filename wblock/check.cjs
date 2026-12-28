@@ -3,17 +3,27 @@ const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const source = fs.readFileSync(path.join(__dirname, 'fireflies.user.js'), 'utf8');
+assert(source.includes('// @version      1.3'));
 assert(source.includes('// @connect      api.deepseek.com'));
 assert(source.includes('// @inject-into  content'));
 assert(!/sk-[a-zA-Z0-9]{16,}/.test(source));
 const nodes = new Map();
+let lastFetch = null;
 const context = {
   URL,
+  fetch: async (url, opts) => { lastFetch = {url, opts}; return {status: 302}; },
   location: {origin: 'https://fireflies.chiculture.org.hk', href: 'https://fireflies.chiculture.org.hk/app/assignments', pathname: '/app/assignments'},
-  document: {getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], body: {innerText: ''}},
-  window: {},
+  document: {
+    getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
+    createElement: () => ({append(){}, className:'', textContent:'', href:'', target:'', rel:''}),
+    createTextNode: (t) => t,
+    body: {innerText: ''}, documentElement: {}
+  },
+  window: {open: () => 'orig'},
   lastRequest: null,
   setTimeout, clearTimeout,
+  GM_getValue: (_k, d) => d,
+  GM_setValue: () => {},
   GM_xmlhttpRequest(details) {
     context.lastRequest = details;
     setTimeout(() => details.onload({status: 200, responseText: '{"choices":[]}'}), 0);
@@ -25,11 +35,13 @@ context.window.self = context.window;
 vm.createContext(context);
 vm.runInContext(source.replace('  bootstrap();', `
   root = {getElementById(id) {
-    if (!globalThis.nodes.has(id)) globalThis.nodes.set(id, {checked:false});
+    if (!globalThis.nodes.has(id)) globalThis.nodes.set(id, {checked:false, replaceChildren(){}, append(){}, textContent:'', hidden:true});
     return globalThis.nodes.get(id);
   }};
   Object.assign(globalThis, {validateAssignment, validateAnswers, parseCompletion, callDeepSeek,
-    discoverAssignments, isAssignmentCompleted, submitPage,
+    discoverAssignments, isAssignmentCompleted, submitPage, handleExtendedLearning,
+    setAutoRunning: (v, s) => { autoRunning = v; runToken = 1; autoState = s || defaultAutoState(); },
+    getAutoState: () => autoState,
     cancel: () => cancelRequest?.()});
 `), Object.assign(context, {nodes}));
 const assignment = {article: 'Article', questions: [{question: 'Question', options: [{id:'rb_0_2', text:'B. Option'}]}]};
@@ -96,6 +108,140 @@ context.document.querySelectorAll = () => [];
   };
   const submitted = await context.submitPage();
   assert.equal(submitted.ok, true);
+  assert.equal(submitted.confirms, 1);
 
-  console.log('wBlock metadata, response validation, GM request, discovery, auto-submit and cancellation checks passed.');
+  // Verify inline non-modal double confirmation (with 再看一遍 cancel trap) and no premature completion
+  let inlineOpen = false, inlineDone = false, cancelClicks = 0, confirmClicks = 0;
+  const cancelBtn = {tagName: 'BUTTON', innerText: '再看一遍', disabled: false, hidden: false, isConnected: true, getAttribute: () => null, click() { cancelClicks++; }};
+  const inlineConfirm = {tagName: 'A', innerText: '確認提交', disabled: false, hidden: false, isConnected: true, getAttribute: (k) => k === 'href' ? '#' : null, click() { confirmClicks++; inlineDone = true; inlineOpen = false; }};
+  const submitBtn2 = {tagName: 'BUTTON', innerText: '提交答案', disabled: false, hidden: false, isConnected: true, closest: (s) => s === 'form' ? ({}) : null, getAttribute: () => null, click() { inlineOpen = true; }};
+  context.document.body = {innerText: ''};
+  context.document.querySelectorAll = (sel) => {
+    if (sel.includes('input[type="submit"]')) {
+      if (inlineOpen) return [submitBtn2, cancelBtn, inlineConfirm];
+      return inlineDone ? [] : [submitBtn2];
+    }
+    if (sel === 'form input[type="radio"]') return [];
+    return [];
+  };
+  Object.defineProperty(context.document.body, 'innerText', {
+    configurable: true,
+    get: () => inlineOpen ? '是否確定提交答案？提交後可查看得分' : (inlineDone ? '提交成功 得分 50' : '')
+  });
+  const inlineRes = await context.submitPage();
+  assert.equal(inlineRes.ok, true);
+  assert.equal(cancelClicks, 0);
+  assert.equal(confirmClicks, 1);
+
+  // Verify in-place morphing submit button (提交答案 -> 確認提交)
+  let stage = 0;
+  const morphBtn = {tagName: 'BUTTON', get innerText() { return stage === 0 ? '提交答案' : '確認提交'; }, disabled: false, hidden: false, isConnected: true, closest: (s) => s === 'form' ? ({}) : null, getAttribute: () => null, click() { stage++; }};
+  delete context.document.body.innerText;
+  context.document.body.innerText = '';
+  context.document.querySelectorAll = (sel) => {
+    if (sel.includes('input[type="submit"]')) return [morphBtn];
+    if (sel === 'form input[type="radio"]') return [{disabled: stage >= 2}];
+    return [];
+  };
+  const morphRes = await context.submitPage();
+  assert.equal(morphRes.ok, true);
+  assert.equal(stage, 2);
+  assert.equal(morphRes.confirms, 1);
+
+  // Verify sequential 2-step confirmation modal
+  let step2 = 0;
+  const c1 = {tagName: 'BUTTON', innerText: '確認提交', disabled: false, hidden: false, isConnected: true, getAttribute: () => null, click() { step2 = 2; }};
+  const c2 = {tagName: 'BUTTON', innerText: '確定', disabled: false, hidden: false, isConnected: true, getAttribute: () => null, click() { step2 = 3; }};
+  const s2 = {tagName: 'BUTTON', innerText: '提交答案', disabled: false, hidden: false, isConnected: true, closest: (s) => s === 'form' ? ({}) : null, getAttribute: () => null, click() { step2 = 1; }};
+  const d1 = {hidden: false, querySelectorAll: () => step2 === 1 ? [c1] : step2 === 2 ? [c2] : []};
+  context.document.querySelectorAll = (sel) => {
+    if (sel.includes('input[type="submit"]')) return [s2];
+    if (sel.includes('[role="dialog"]')) return (step2 === 1 || step2 === 2) ? [d1] : [];
+    if (sel === 'form input[type="radio"]') return [{disabled: step2 === 3}];
+    return [];
+  };
+  const twoStepRes = await context.submitPage();
+  assert.equal(twoStepRes.ok, true);
+  assert.equal(twoStepRes.confirms, 2);
+
+  // Verify handleExtendedLearning: 回到文章 -> 下拉查看延伸學習 -> external link in stay mode (preventDefault + listener fires + score +10)
+  context.location.pathname = '/app/assignments/2026-10-07';
+  context.location.href = 'https://fireflies.chiculture.org.hk/app/assignments/2026-10-07';
+  let extStage = 'score', prevented = false, listenerHit = false;
+  const backBtn = {tagName: 'BUTTON', innerText: '回到文章', disabled: false, hidden: false, getAttribute: () => null, click() { extStage = 'article'; }};
+  const toggleBtn = {tagName: 'BUTTON', innerText: '下拉查看延伸學習', disabled: false, hidden: false, getAttribute: (k) => k === 'aria-expanded' ? 'false' : null, click() { extStage = 'expanded'; }};
+  const extListeners = [];
+  const extLink = {
+    tagName: 'A', innerText: '前往延伸學習', disabled: false, hidden: false,
+    getAttribute: (k) => k === 'href' ? 'https://chiculture.org.hk/tc/ext-1' : null,
+    addEventListener(ev, fn) { if (ev === 'click') extListeners.push(fn); },
+    removeEventListener(ev, fn) { const i = extListeners.indexOf(fn); if (i >= 0) extListeners.splice(i, 1); },
+    click() {
+      const evt = {defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }};
+      listenerHit = true; extStage = 'done';
+      for (const fn of extListeners.slice()) fn(evt);
+      prevented = evt.defaultPrevented;
+    }
+  };
+  const extBox = {tagName: 'SECTION', innerText: '延伸學習', children: [], parentElement: null, querySelectorAll: () => extStage === 'expanded' ? [extLink] : []};
+  Object.defineProperty(context.document.body, 'innerText', {
+    configurable: true,
+    get: () => extStage === 'done' ? '得分：60 / 60 分' : '得分：50 / 60 分'
+  });
+  context.document.querySelectorAll = (sel) => {
+    if (sel.includes('summary,button')) return extStage === 'article' ? [toggleBtn] : [];
+    if (sel.includes('section,article')) return (extStage === 'expanded' || extStage === 'done') ? [extBox] : [];
+    if (sel.includes('input[type="submit"]')) {
+      if (extStage === 'score') return [backBtn];
+      if (extStage === 'article') return [toggleBtn];
+      if (extStage === 'expanded') return [extLink];
+      return [];
+    }
+    return [];
+  };
+  context.setAutoRunning(true);
+  const extRes = await context.handleExtendedLearning('/app/assignments/2026-10-07', '測試文章', 'stay', 1, true);
+  assert.equal(extRes.status, 'confirmed');
+  assert.equal(listenerHit, true);
+  assert.equal(prevented, true);
+  assert.equal(extRes.url, 'https://chiculture.org.hk/tc/ext-1');
+  assert.deepEqual(Array.from(context.getAutoState().extendedDone), ['/app/assignments/2026-10-07']);
+
+  // Verify handleExtendedLearning: same-origin redirect fetch + window.open capture + newtab attrs
+  const origWinOpen = context.window.open;
+  let winOpenCaptured = false;
+  lastFetch = null;
+  const attrs = new Map();
+  const sameOriginLink = {
+    tagName: 'A', innerText: '前往延伸學習', disabled: false, hidden: false,
+    getAttribute: (k) => k === 'href' ? '/app/assignments/2026-10-08/ext' : (attrs.get(k) ?? null),
+    setAttribute: (k, v) => attrs.set(k, v),
+    removeAttribute: (k) => attrs.delete(k),
+    click() { context.window.open('https://chiculture.org.hk/tc/captured'); winOpenCaptured = true; }
+  };
+  extBox.querySelectorAll = () => [sameOriginLink];
+  extStage = 'expanded';
+  context.document.querySelectorAll = (sel) => {
+    if (sel.includes('section,article')) return [extBox];
+    if (sel.includes('input[type="submit"]')) return [sameOriginLink];
+    return [];
+  };
+  context.setAutoRunning(true);
+  const stayRes = await context.handleExtendedLearning('/app/assignments/2026-10-08', '跳转文章', 'stay', 1, true);
+  assert.equal(lastFetch.url, 'https://fireflies.chiculture.org.hk/app/assignments/2026-10-08/ext');
+  assert.equal(lastFetch.opts.credentials, 'same-origin');
+  assert.equal(lastFetch.opts.redirect, 'manual');
+  assert.equal(winOpenCaptured, true);
+  assert.equal(stayRes.url, 'https://chiculture.org.hk/tc/captured');
+  assert.equal(context.window.open, origWinOpen);
+
+  let sawTargetBlank = false, sawNoopener = false;
+  sameOriginLink.click = () => { sawTargetBlank = attrs.get('target') === '_blank'; sawNoopener = attrs.get('rel') === 'noopener'; };
+  const tabRes = await context.handleExtendedLearning('/app/assignments/2026-10-09', '新标签', 'newtab', 1, true);
+  assert.equal(sawTargetBlank, true);
+  assert.equal(sawNoopener, true);
+  assert.equal(attrs.has('target'), false);
+  assert.equal(tabRes.status, 'attempted');
+
+  console.log('wBlock v1.3 metadata, validation, discovery, double-confirm (modal/inline/morph/2-step), extended learning and cancellation checks passed.');
 })().catch((error) => {console.error(error); process.exitCode = 1;});

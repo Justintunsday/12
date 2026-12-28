@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Fireflies Reading Assistant
 // @namespace    https://github.com/Justintunsday/pianpianliuying
-// @version      1.2
-// @description  Fully automatic multi-article Fireflies assistant powered by DeepSeek (auto-discover, analyze, fill, and submit with low-confidence pause).
+// @version      1.3
+// @description  Fully automatic multi-article Fireflies assistant powered by DeepSeek (double-confirm submit and +10 extended learning handling).
 // @match        https://fireflies.chiculture.org.hk/app/*
 // @run-at       document-idle
 // @inject-into  content
@@ -57,7 +57,7 @@
 
   function isChallengePage() {
     const text = (document.title || "") + "\n" + (document.body?.innerText || "");
-    return /Just a moment|正在进行安全验证|正在進行安全驗證/.test(text) ||
+    return /Just a moment|正在[進进]行安全[驗验][證证]/.test(text) ||
       Boolean(document.querySelector?.("#challenge-error-text, #challenge-running, iframe[src*='challenges.cloudflare.com']"));
   }
 
@@ -71,12 +71,12 @@
     const radios = [...(document.querySelectorAll?.('form input[type="radio"]') || [])];
     if (radios.length > 0 && radios.every((input) => input.disabled)) return true;
     const bodyText = document.body?.innerText || "";
-    if (radios.length === 0 && /正確答案|正确答案|得分|答對|答对|已完成|提交成功|已提交|總分|总分/.test(bodyText)) return true;
+    if (radios.length === 0 && !hasOpenConfirmPrompt() && /正[確确]答案|得分|答[對对]|已完成|提交成功|已提交|[總总]分/.test(bodyText)) return true;
     return false;
   }
 
-  const DONE_TEXT_RE = /已完成|已提交|已作答|得分|分數|分数|滿分|满分|查看答案|查看結果|查看结果|重溫|重温|\b\d+\s*\/\s*\d+\s*分/;
-  const UNDONE_TEXT_RE = /未完成|尚未閱讀|尚未阅读|未閱讀|未阅读|未作答|未開始|未开始|開始答題|开始答题|閱讀文章並答題|阅读文章并答题|補做|补做|去答題|去答题|繼續答題|继续答题/;
+  const DONE_TEXT_RE = /已完成|已提交|已作答|得分|分[數数]|[滿满]分|查看(?:答案|[結结]果)|重[溫温]|\b\d+\s*\/\s*\d+\s*分/;
+  const UNDONE_TEXT_RE = /未完成|尚未[閱阅][讀读]|未(?:[閱阅][讀读]|作答|[開开]始)|[開开]始答[題题]|[閱阅][讀读]文章[並并]答[題题]|[補补]做|(?:去|[繼继][續续])答[題题]/;
   const DONE_CLASS_RE = /(?:^|[\s_-])(?:completed|done|finished|submitted)(?:$|[\s_-])/i;
   const UNDONE_CLASS_RE = /(?:^|[\s_-])(?:incomplete|uncompleted|unfinished|pending|todo|unanswered)(?:$|[\s_-])/i;
 
@@ -270,60 +270,106 @@ async function fillPage(source, choices) {
   }
 }
 
-  function isVisible(node) {
-    if (!node || node.hidden) return false;
-    if (typeof window.getComputedStyle === "function") {
-      const style = window.getComputedStyle(node);
-      if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) return false;
-    }
-    if (typeof node.getClientRects === "function" && node.getClientRects().length === 0) return false;
-    return true;
-  }
+  const ACTION_SEL = 'button,input[type="submit"],input[type="button"],[role="button"],a';
+  const DIALOG_SEL = '[role="dialog"],[role="alertdialog"],[aria-modal="true"],.modal,.modal-dialog,.modal-content,.swal2-container,.swal-modal,.swal-overlay,.ant-modal,.el-dialog,.v-dialog,.popup,.confirm-modal,.confirm-dialog,dialog[open]';
+  const CF_S = "[確确][認认定]";
+  const EXT_S = "延伸(?:[學学][習习]|[閱阅][讀读])";
+  const RD_S = "[閱阅][讀读]";
+  const rx = (s, f) => new RegExp(s, f);
+  const CANCEL_BTN_RE = /(?:再看一[遍次]|重新[檢检]查|返回(?:[檢检]查|修改)|取消|[關关][閉闭]|Cancel|Close|Back|^否$|^No$)/i;
+  const EXPLICIT_CONFIRM_RE = rx(`^(?:(?:${CF_S}|是的?|[繼继][續续])[,，\\s]*[並并]?(?:提交|交卷)(?:答案)?|Confirm\\s+Submit|Yes,?\\s+Submit)$`, "i");
+  const EXPLICIT_CONFIRM_PART_RE = rx(`(?:${CF_S}[並并]?(?:提交|交卷)|Confirm\\s+Submit)`, "i");
+  const LOOSE_CONFIRM_RE = rx(`^(?:${CF_S}|提交|交卷|好的?|是的?|[繼继][續续]|Confirm|Yes|OK)$`, "i");
+  const CONFIRM_PROMPT_RE = rx(`(?:是否${CF_S}|${CF_S}要|[無无]法修改|不可修改|再看一[遍次]|${CF_S}(?:提交|交卷))`);
+  const OPEN_CONFIRM_RE = rx(`(?:是否${CF_S}提交|再看一[遍次])`);
+  const POST_SUBMIT_RE = rx(`正[確确]答案|得分|答[對对]|已完成|提交成功|已提交|[總总]分|分[數数]|成[績绩]|回到文章|${EXT_S}|[詞词]句一分[鐘钟]`);
+  const EXT_KW_RE = rx(EXT_S);
+  const EXT_DONE_RE = rx(`(?:已(?:[獲获]得?|[領领]取|完成|${RD_S}|查看).{0,10}(?:${EXT_S}|[額额]外\\s*10\\s*分)|${EXT_S}.{0,10}(?:已(?:[獲获]得?|[領领]取|完成|${RD_S}|查看)|✓|✔))`, "i");
+  const EXT_TOGGLE_RE = rx(`(?:(?:下拉|[點点][擊击])?查看|展[開开]|[顯显]示).{0,4}${EXT_S}`);
+  const BACK_TO_ARTICLE_RE = rx(`^(?:回到文章|返回文章|查看(?:答案|文章)|核[對对]答案|[繼继][續续]${RD_S}|前往[進进][階阶]${RD_S})$`);
+  const EXT_ACTION_RE = rx(`(?:${EXT_S}|前往(?:${RD_S}|[學学][習习])|[開开]始${RD_S}|[進进]入${RD_S}|${RD_S}(?:原文|更多)|查看[詳详]情|了解更多|立即查看|[點点][擊击]前往|打[開开](?:連結|链接))`);
+  const NAV_IGNORE_RE = /(?:私[隱隐]|[隱隐]私|[條条]款|免[責责]|版[權权]|[聯联][絡络]|關於|关于|公告|常[見见]|使用及操作|[獎奖][勵励]|排名|[龍龙]虎榜|[帳账][戶户]|登出|退出)/;
 
-  function buttonLabel(node) {
-    return (node?.innerText || node?.textContent || node?.value || "").trim().replace(/\s+/g, " ");
+  const isVisible = (n) => {
+    if (!n || n.hidden || n.getAttribute?.("aria-hidden") === "true" || n.closest?.('[hidden],[aria-hidden="true"]')) return false;
+    const hide = (s) => s && (s.display === "none" || s.visibility === "hidden" || s.opacity === "0");
+    if (hide(n.style) || (typeof window.getComputedStyle === "function" && hide(window.getComputedStyle(n)))) return false;
+    return !(typeof n.getClientRects === "function" && n.getClientRects().length === 0);
+  };
+  const buttonLabel = (n) => (n?.innerText || n?.textContent || n?.value || n?.getAttribute?.("aria-label") || n?.getAttribute?.("title") || "").trim().replace(/\s+/g, " ");
+  const isEnabledButton = (n) => Boolean(n) && !n.disabled && n.getAttribute?.("aria-disabled") !== "true";
+  const inChrome = (n) => Boolean(n?.closest?.("header,footer,nav"));
+  const qAct = (scope = document) => [...(scope.querySelectorAll?.(ACTION_SEL) || [])];
+  const clickNode = (n) => { try { n.scrollIntoView?.({block: "center"}); } catch {} n.click(); };
+  function parseHttpUrl(raw) {
+    if (!raw || raw.startsWith("#") || /^javascript:/i.test(raw)) return null;
+    try {
+      const url = new URL(raw, location.href);
+      return /^https?:$/i.test(url.protocol) ? {url, external: url.origin !== ORIGIN} : null;
+    } catch { return null; }
   }
-
-  function isEnabledButton(node) {
-    return Boolean(node) && !node.disabled && node.getAttribute?.("aria-disabled") !== "true";
-  }
+  const isSafeSameOrigin = (n) => {
+    const raw = n.getAttribute?.("href") || "";
+    if (!raw || raw.startsWith("#") || /^javascript:/i.test(raw)) return true;
+    const p = parseHttpUrl(raw);
+    return Boolean(p && !p.external);
+  };
 
   function findSubmitButton(requireVisible = true) {
-    const nodes = [...(document.querySelectorAll?.('button, input[type="submit"], [role="button"]') || [])]
-      .filter((node) => isEnabledButton(node) && (!requireVisible || isVisible(node)));
     const scored = [];
-    for (const node of nodes) {
-      const label = buttonLabel(node);
-      const inForm = Boolean(node.closest?.("form"));
+    for (const node of qAct()) {
+      if (!isEnabledButton(node) || !isSafeSameOrigin(node) || (requireVisible && !isVisible(node))) continue;
+      const label = buttonLabel(node), isA = node.tagName === "A", inForm = Boolean(node.closest?.("form"));
       let score = 0;
-      if (/^(?:提交答案|確認並提交|确认并提交)$/.test(label)) score = 4;
-      else if (/提交答案/.test(label)) score = 3;
-      else if (inForm && (/^(?:提交|交卷|完成並提交|完成并提交|Submit)$/i.test(label) || node.type === "submit")) score = 2;
-      if (score > 0) scored.push({node, score, inForm});
+      if (rx(`^(?:提交答案|${CF_S}[並并]提交|[遞递]交答案)$`).test(label)) score = 4;
+      else if (/(?:提交|[遞递]交)答案/.test(label) && label.length <= 16) score = 3;
+      else if (!isA && inForm && (/^(?:提交|交卷|完成[並并]提交|Submit)$/i.test(label) || node.type === "submit")) score = 2;
+      if (score > 0 && (!isA || score >= 3)) scored.push({node, score, inForm});
     }
     if (!scored.length) return null;
     scored.sort((a, b) => (b.score - a.score) || (Number(b.inForm) - Number(a.inForm)));
-    const top = scored.filter((item) => item.score === scored[0].score && item.inForm === scored[0].inForm);
+    const top = scored.filter((i) => i.score === scored[0].score && i.inForm === scored[0].inForm);
     return top.length === 1 ? top[0].node : null;
   }
 
   function findQuizTab() {
-    const tabs = [...(document.querySelectorAll?.('button, a, [role="tab"]') || [])]
-      .filter((node) => isVisible(node) && isEnabledButton(node));
-    return tabs.find((node) => /^(?:答題|答题|作答|練習|练习|題目|题目)$/.test(buttonLabel(node)) &&
-      node.getAttribute?.("aria-selected") !== "true" && !/\bactive\b/.test(classStr(node))) || null;
+    return [...(document.querySelectorAll?.('button,a,[role="tab"]') || [])]
+      .find((n) => isVisible(n) && isEnabledButton(n) && /^(?:答[題题]|作答|[練练][習习]|[題题]目)$/.test(buttonLabel(n)) &&
+        n.getAttribute?.("aria-selected") !== "true" && !/\bactive\b/.test(classStr(n))) || null;
   }
 
-  function findConfirmModalButton(excludeNode) {
-    const dialogs = [...(document.querySelectorAll?.('[role="dialog"], .modal, .swal2-container, .ant-modal, .el-dialog, .v-dialog, dialog[open]') || [])]
-      .filter(isVisible);
-    for (const dialog of dialogs) {
-      const buttons = [...(dialog.querySelectorAll?.('button, input[type="submit"], [role="button"]') || [])]
-        .filter((node) => node !== excludeNode && isVisible(node) && isEnabledButton(node));
-      const match = buttons.find((node) => /^(?:確認提交|确认提交|確定提交|确定提交|確認|确认|確定|确定|提交|好|OK)$/i.test(buttonLabel(node)));
-      if (match) return match;
+  function nearConfirmPrompt(node) {
+    let cur = node?.parentElement;
+    for (let d = 0; d < 3 && cur && cur !== document.body && cur !== document.documentElement; d++, cur = cur.parentElement) {
+      if (qAct(cur).length > 6) break;
+      if (CONFIRM_PROMPT_RE.test(nodeText(cur))) return true;
     }
-    return null;
+    return false;
+  }
+  const isExplicitConfirm = (l) => EXPLICIT_CONFIRM_RE.test(l) || (l.length <= 16 && EXPLICIT_CONFIRM_PART_RE.test(l));
+  const hasOpenConfirmPrompt = () =>
+    [...(document.querySelectorAll?.(DIALOG_SEL) || [])].some((d) => isVisible(d) && CONFIRM_PROMPT_RE.test(nodeText(d))) ||
+    OPEN_CONFIRM_RE.test(document.body?.innerText || "");
+
+  function findConfirmModalButton(excludeNode, initLabel = "", preVisible = new Set(), clickedMap = new Map()) {
+    const pick = (nodes, fn) => {
+      const list = [];
+      for (const n of nodes) {
+        const l = buttonLabel(n);
+        if (!l || CANCEL_BTN_RE.test(l) || !isVisible(n) || !isEnabledButton(n) || !isSafeSameOrigin(n) || clickedMap.get(n)?.has(l)) continue;
+        const sc = fn(n, l, !preVisible.has(n));
+        if (sc > 0 && (n !== excludeNode || (sc >= 4 && l !== initLabel))) list.push({n, sc});
+      }
+      return list.sort((a, b) => b.sc - a.sc)[0]?.n || null;
+    };
+    const dlgScore = (_, l, isNew) => isExplicitConfirm(l) ? 4 + isNew : LOOSE_CONFIRM_RE.test(l) ? 2 + isNew : 0;
+    for (const d of [...(document.querySelectorAll?.(DIALOG_SEL) || [])].filter(isVisible)) {
+      const hit = pick(qAct(d), dlgScore) || pick([...(d.querySelectorAll?.('.btn,[class*="btn"]') || [])], dlgScore);
+      if (hit) return hit;
+    }
+    const page = qAct().filter((n) => !inChrome(n));
+    return pick(page, (_, l, isNew) => isExplicitConfirm(l) ? 4 + isNew : 0) ||
+      pick(page, (n, l, isNew) => LOOSE_CONFIRM_RE.test(l) && (isNew || nearConfirmPrompt(n)) ? 2 + isNew : 0);
   }
 
   async function submitPage(isCancelled = () => false) {
@@ -331,38 +377,166 @@ async function fillPage(source, choices) {
     if (!submitBtn) {
       const tab = findQuizTab();
       if (tab) {
-        tab.click();
+        clickNode(tab);
         await sleep(300);
         if (isCancelled()) return {ok: false, cancelled: true, error: "已停止全自动。"};
         submitBtn = findSubmitButton(true);
       }
     }
     if (!submitBtn) submitBtn = findSubmitButton(false);
-    if (!submitBtn) return {ok: false, error: "未找到唯一可用的提交按钮，答案已勾选但未提交，请手动提交。"};
-    submitBtn.click();
-    let confirmed = false;
-    for (let i = 0; i < 60; i++) {
+    if (!submitBtn) return {ok: false, error: "未找到唯一可用的提交按钮，请手动提交。"};
+    const preVisible = new Set(qAct().filter(isVisible)), initLabel = buttonLabel(submitBtn), clickedMap = new Map();
+    clickNode(submitBtn);
+    let confirms = 0;
+    for (let waited = 0, total = 0; waited < 60 && total < 100; waited++, total++) {
       await sleep(250);
       if (isCancelled()) return {ok: false, cancelled: true, error: "已停止全自动。"};
-      if (!confirmed) {
-        const confirmBtn = findConfirmModalButton(submitBtn);
-        if (confirmBtn) { confirmed = true; confirmBtn.click(); continue; }
+      const cb = confirms < 3 && findConfirmModalButton(submitBtn, initLabel, preVisible, clickedMap);
+      if (cb) {
+        const l = buttonLabel(cb);
+        if (!clickedMap.has(cb)) clickedMap.set(cb, new Set());
+        clickedMap.get(cb).add(l);
+        confirms++; waited = Math.min(waited, 20);
+        clickNode(cb);
+        continue;
       }
-      if (isAssignmentCompleted()) return {ok: true};
+      if (confirms === 0 && hasOpenConfirmPrompt()) continue;
       const radios = [...(document.querySelectorAll?.('form input[type="radio"]') || [])];
-      const bodyText = document.body?.innerText || "";
-      if (radios.length > 0 && radios.every((r) => r.disabled)) return {ok: true};
-      if (!radios.length && /正確答案|正确答案|得分|答對|答对|已完成|提交成功|已提交|總分|总分/.test(bodyText)) return {ok: true};
-      if ((!submitBtn.isConnected || submitBtn.disabled) && (!radios.length || radios.every((r) => r.disabled))) {
-        return {ok: true};
+      if (isAssignmentCompleted() || (radios.length > 0 && radios.every((r) => r.disabled)) ||
+          (!radios.length && POST_SUBMIT_RE.test(document.body?.innerText || "")) ||
+          ((!submitBtn.isConnected || submitBtn.disabled) && (!radios.length || radios.every((r) => r.disabled)))) {
+        return {ok: true, confirms};
       }
     }
-    return {ok: false, error: "已点击提交但未能确认结果，已暂停以防重复提交，请核对页面。"};
+    return {ok: false, error: "提交后未确认结果，已暂停以防重复提交。"};
+  }
+
+  function extractScore() {
+    const t = document.body?.innerText || "";
+    const m = t.match(/(\d+)\s*\/\s*60\s*分/) || t.match(/(?:[總总]分|得分|分[數数])\s*[:：]?\s*(\d+)/);
+    return m ? Number(m[1]) : null;
+  }
+
+  function findExtendedToggle(seen) {
+    return [...(document.querySelectorAll?.('summary,button,a,[role="button"],[aria-expanded="false"],[data-bs-toggle],[data-toggle]') || [])]
+      .find((n) => {
+        if (!isVisible(n) || !isEnabledButton(n) || inChrome(n) || seen.has(n) || parseHttpUrl(n.getAttribute?.("href") || "")?.external) return false;
+        const l = buttonLabel(n);
+        return !NAV_IGNORE_RE.test(l) && (EXT_TOGGLE_RE.test(l) || (EXT_KW_RE.test(l) && (n.tagName === "SUMMARY" || n.getAttribute?.("aria-expanded") === "false")));
+      }) || null;
+  }
+
+  function findExtendedAction(seen) {
+    const ok = (n) => isVisible(n) && isEnabledButton(n) && !inChrome(n) && !seen.has(n) && !NAV_IGNORE_RE.test(buttonLabel(n));
+    const curPath = currentAssignmentPath(), boxes = [], picked = new Set();
+    for (const n of [...(document.querySelectorAll?.("section,article,details,.card,div") || [])]) {
+      if (picked.has(n) || !isVisible(n) || inChrome(n)) continue;
+      const t = nodeText(n);
+      if (!t || t.length > 2000 || !EXT_KW_RE.test(t) || [...(n.children || [])].some((c) => isVisible(c) && EXT_KW_RE.test(nodeText(c)) && nodeText(c).length <= 2000)) continue;
+      let box = n;
+      for (let d = 0, p = n.parentElement; d < 2 && p && p !== document.body && p !== document.documentElement; d++, p = p.parentElement) {
+        if (inChrome(p) || nodeText(p).length > 2000) break;
+        if (qAct(p).some((a) => isVisible(a) && (parseHttpUrl(a.getAttribute?.("href") || "")?.external || EXT_ACTION_RE.test(buttonLabel(a))))) { box = p; break; }
+      }
+      if (!picked.has(box)) { picked.add(box); boxes.push(box); }
+    }
+    const scored = [];
+    for (const box of boxes) {
+      for (const n of qAct(box)) {
+        if (!ok(n)) continue;
+        const p = parseHttpUrl(n.getAttribute?.("href") || ""), l = buttonLabel(n);
+        const s = p?.external ? 5 : (p && normalizePath(p.url.pathname) !== curPath && normalizePath(p.url.pathname) !== "/app/assignments") ? 4 : (EXT_ACTION_RE.test(l) && !EXT_TOGGLE_RE.test(l)) ? 3 : 0;
+        if (s) scored.push({n, s});
+      }
+    }
+    if (scored.length) return scored.sort((a, b) => b.s - a.s)[0].n;
+    const all = qAct().filter(ok);
+    return all.find((n) => {
+      const p = parseHttpUrl(n.getAttribute?.("href") || ""), l = buttonLabel(n);
+      return p?.external && /(?:^|\.)chiculture\.org\.hk$/i.test(p.url.hostname) && (EXT_KW_RE.test(l) || rx(`[專专][題题]|了解更多|${RD_S}|前往|查看`).test(l));
+    }) || all.find((n) => EXT_KW_RE.test(buttonLabel(n)) && !EXT_TOGGLE_RE.test(buttonLabel(n)) && !(n.getAttribute?.("href") || "").startsWith("#")) || null;
+  }
+
+  function mergeExtLinks(list, path, title, url, confirmed) {
+    const next = Array.isArray(list) ? list.slice() : [];
+    const safeUrl = parseHttpUrl(url || "") ? url : "";
+    if (!safeUrl && !confirmed) return next;
+    const i = next.findIndex((x) => x.path === path);
+    const rec = {path, title: title || path.split("/").pop(), url: safeUrl || (i >= 0 ? next[i].url : ""), confirmed: Boolean(confirmed || (i >= 0 && next[i].confirmed))};
+    if (i >= 0) next[i] = rec; else next.push(rec);
+    return next.slice(-50);
+  }
+
+  async function handleExtendedLearning(curPath, title, mode, token, cont) {
+    const seen = new Set(), score0 = extractScore();
+    const isDone = () => EXT_DONE_RE.test(document.body?.innerText || "") || (score0 !== null && (extractScore() ?? 0) >= score0 + 10);
+    const saveExt = (url, done, markDone = done) => saveAutoState({
+      ...autoState, active: Boolean(cont),
+      extendedAttempted: addUnique(autoState.extendedAttempted, curPath),
+      extendedDone: markDone ? addUnique(autoState.extendedDone, curPath) : autoState.extendedDone,
+      extendedLinks: url !== null ? mergeExtLinks(autoState.extendedLinks, curPath, title, url, done) : autoState.extendedLinks
+    });
+    let toggle = null, action = null, backed = false;
+    for (let i = 0; i < 14; i++) {
+      if (!isStillRunning(token)) return {status: "stopped"};
+      if (isDone()) { await saveExt("", true); return {status: "confirmed"}; }
+      toggle = findExtendedToggle(seen);
+      action = findExtendedAction(seen);
+      if (toggle || action) break;
+      const back = !backed && qAct().find((n) => isVisible(n) && isEnabledButton(n) && isSafeSameOrigin(n) && !inChrome(n) && !seen.has(n) && BACK_TO_ARTICLE_RE.test(buttonLabel(n)));
+      if (back) { backed = true; seen.add(back); clickNode(back); await sleep(500); continue; }
+      await sleep(250);
+    }
+    if (toggle) {
+      seen.add(toggle); clickNode(toggle); await sleep(800);
+      if (!isStillRunning(token)) return {status: "stopped"};
+      action = findExtendedAction(seen);
+    }
+    if (!action) {
+      const done = isDone();
+      if (done || toggle) await saveExt("", done);
+      return {status: done ? "confirmed" : toggle ? "expanded" : "missing"};
+    }
+    const rawHref = action.getAttribute?.("href") || "", parsed = parseHttpUrl(rawHref), href = parsed ? parsed.url.href : "";
+    const isLink = action.tagName === "A" || Boolean(rawHref);
+    await saveExt(href, false);
+    let captured = "";
+    if (mode === "stay") {
+      const origOpen = window.open, block = (e) => e.preventDefault?.();
+      if (isLink) action.addEventListener?.("click", block, {once: true});
+      try { window.open = (u) => { const p = parseHttpUrl(u); if (p) captured = p.url.href; return null; }; } catch {}
+      try {
+        if (parsed && !parsed.external && href !== location.href && typeof fetch === "function") {
+          const c = typeof AbortController === "function" ? new AbortController() : null, t = c ? setTimeout(() => c.abort(), 3000) : null;
+          await fetch(href, {credentials: "same-origin", redirect: "manual", ...(c ? {signal: c.signal} : {})}).catch(() => {}).finally(() => t && clearTimeout(t));
+        }
+        clickNode(action); await sleep(800);
+      } finally {
+        if (isLink) action.removeEventListener?.("click", block);
+        try { window.open = origOpen; } catch {}
+      }
+    } else if (mode === "newtab") {
+      const pt = action.getAttribute?.("target"), pr = action.getAttribute?.("rel");
+      if (isLink) { action.setAttribute?.("target", "_blank"); action.setAttribute?.("rel", "noopener"); }
+      try { clickNode(action); await sleep(600); } finally {
+        if (isLink) {
+          pt == null ? action.removeAttribute?.("target") : action.setAttribute?.("target", pt);
+          pr == null ? action.removeAttribute?.("rel") : action.setAttribute?.("rel", pr);
+        }
+      }
+    } else {
+      clickNode(action); await sleep(1500);
+    }
+    if (!isStillRunning(token)) return {status: "stopped"};
+    const done = isDone();
+    await saveExt(captured || href, done);
+    return {status: done ? "confirmed" : "attempted", url: captured || href};
   }
 
   function defaultAutoState() {
     return {
       active: false, queue: [], listUrl: "", completed: [], skipped: [], visited: [],
+      extendedDone: [], extendedAttempted: [], extendedLinks: [],
       pausedPath: "", rescanCount: 0, updatedAt: Date.now()
     };
   }
@@ -383,6 +557,9 @@ async function fillPage(source, choices) {
         completed: Array.isArray(raw.completed) ? raw.completed : [],
         skipped: Array.isArray(raw.skipped) ? raw.skipped : [],
         visited: Array.isArray(raw.visited) ? raw.visited : [],
+        extendedDone: Array.isArray(raw.extendedDone) ? raw.extendedDone : [],
+        extendedAttempted: Array.isArray(raw.extendedAttempted) ? raw.extendedAttempted : [],
+        extendedLinks: Array.isArray(raw.extendedLinks) ? raw.extendedLinks : [],
         pausedPath: typeof raw.pausedPath === "string" ? raw.pausedPath : "",
         rescanCount: Number.isInteger(raw.rescanCount) ? raw.rescanCount : 0,
         updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : Date.now()
@@ -400,15 +577,45 @@ async function fillPage(source, choices) {
     el("status").textContent = text;
     el("status").classList.toggle("error", error);
   }
+  function renderExtendedLinks() {
+    const box = el("extendedBox"), list = el("extendedList"), sum = el("extendedSummary");
+    if (!box || !list || !sum) return;
+    const links = autoState?.extendedLinks || [];
+    if (!links.length) { box.hidden = true; list.replaceChildren(); return; }
+    box.hidden = false;
+    const pending = links.filter((item) => !item.confirmed && item.url).length;
+    sum.textContent = `延伸学习记录（${links.length}${pending ? ` · 待核对 ${pending}` : ""}）`;
+    list.replaceChildren();
+    for (const item of links) {
+      const row = document.createElement("p");
+      row.className = "ext";
+      const tag = document.createElement("span");
+      tag.className = item.confirmed ? "muted" : "low";
+      tag.textContent = item.confirmed ? "[已确认+10] " : "[待核对] ";
+      row.append(tag);
+      const label = item.title || item.path.split("/").pop();
+      if (item.url && parseHttpUrl(item.url)) {
+        const a = document.createElement("a");
+        a.href = item.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = label;
+        row.append(a);
+      } else {
+        row.append(document.createTextNode(label));
+      }
+      list.append(row);
+    }
+  }
   function renderProgress() {
     const box = el("autoProgress");
     if (!box) return;
     if (!autoState || (!autoRunning && !autoState.completed.length && !autoState.skipped.length && !autoState.queue.length)) {
-      box.hidden = true; box.textContent = ""; return;
+      box.hidden = true; box.textContent = ""; renderExtendedLinks(); return;
     }
     box.hidden = false;
+    const extCount = autoState.extendedDone?.length || 0;
     box.textContent = `全自动进度：已完成 ${autoState.completed.length} 篇 · 待处理 ${autoState.queue.length} 篇` +
-      (autoState.skipped.length ? ` · 跳过 ${autoState.skipped.length} 篇` : "");
+      (autoState.skipped.length ? ` · 跳过 ${autoState.skipped.length} 篇` : "") +
+      (extCount ? ` · 延伸 ${extCount}` : "");
+    renderExtendedLinks();
   }
   function hasNextTarget() {
     if (!autoState) return false;
@@ -748,8 +955,8 @@ async function fillPage(source, choices) {
         status("正在扫描当前页面的未完成文章…");
         const state = await waitForListReady(token);
         if (state === "stopped") return;
-        if (state === "challenge") { await pauseAuto("检测到网站安全验证，已暂停全自动。请手动完成验证后再继续。", true); return; }
-        if (state === "login") { await pauseAuto("检测到未登录状态，已暂停全自动。请手动登录后再继续。", true); return; }
+        if (state === "challenge") { await pauseAuto("需安全验证，已暂停。", true); return; }
+        if (state === "login") { await pauseAuto("未登录，已暂停。", true); return; }
         const discovered = discoverAssignments();
         const queue = enqueueUnvisited(autoState, discovered);
         const listUrl = location.href;
@@ -774,8 +981,8 @@ async function fillPage(source, choices) {
       status("全自动：等待题目加载…");
       const ready = await waitForAssignmentReady(token);
       if (ready === "stopped") return;
-      if (ready === "challenge") { await pauseAuto("检测到网站安全验证，已暂停全自动。请手动完成验证后再继续。", true); return; }
-      if (ready === "login") { await pauseAuto("检测到未登录状态，已暂停全自动。请手动登录后再继续。", true); return; }
+      if (ready === "challenge") { await pauseAuto("需安全验证，已暂停。", true); return; }
+      if (ready === "login") { await pauseAuto("未登录，已暂停。", true); return; }
       if (ready === "completed") {
         await saveAutoState({
           ...autoState,
@@ -788,7 +995,7 @@ async function fillPage(source, choices) {
         continue;
       }
       if (ready === "timeout") {
-        await pauseAuto("等待题目加载超时，已暂停全自动。请检查页面是否正常加载。", true, curPath);
+        await pauseAuto("加载题目超时，已暂停。", true, curPath);
         return;
       }
 
@@ -819,7 +1026,7 @@ async function fillPage(source, choices) {
       // Analyze with DeepSeek if not cached
       if (!answers) {
         busy = true; controls();
-        status(`全自动：正在用 DeepSeek 分析《${assignment.title || curPath.split("/").pop()}》（${assignment.questions.length} 题）…`);
+        status(`正在分析《${assignment.title || curPath.split("/").pop()}》（${assignment.questions.length}题）…`);
         try {
           answers = await requestAnswers(assignment, apiKey, model);
           if (!isStillRunning(token)) return;
@@ -840,18 +1047,14 @@ async function fillPage(source, choices) {
       const lowList = answers.filter((a) => a.confidence < .8);
       if (lowList.length > 0) {
         el("analysis").open = true;
-        const nums = lowList.map((a) => `第 ${a.question_number} 题(${Math.round(a.confidence * 100)}%)`).join("、");
-        await pauseAuto(
-          `发现低置信度题目：${nums}，已跳过提交并暂停，请人工核对。核对后可勾选并手动提交，或点「跳过本篇继续」。`,
-          false,
-          curPath
-        );
+        const nums = lowList.map((a) => `第${a.question_number}题(${Math.round(a.confidence * 100)}%)`).join("、");
+        await pauseAuto(`低置信度题目：${nums}，已暂停提交。请核对或跳过。`, false, curPath);
         return;
       }
 
       // Auto-fill
       busy = true; controls();
-      status("全自动：置信度全部达标，正在逐题勾选…");
+      status("置信度达标，正在勾选…");
       let fillOutcome;
       try {
         fillOutcome = await fillPage(assignment, answers);
@@ -869,7 +1072,7 @@ async function fillPage(source, choices) {
 
       // Auto-submit
       busy = true; controls();
-      status("全自动：答案已勾选，正在自动提交…");
+      status("正在自动提交…");
       let submitOutcome;
       try {
         submitOutcome = await submitPage(() => !isStillRunning(token));
@@ -882,18 +1085,30 @@ async function fillPage(source, choices) {
         return;
       }
 
-      // Mark completed and continue to next
+      // Mark completed, handle optional extended learning (+10), and continue to next
       await saveAutoState({
         ...autoState,
-        active: true,
+        active: Boolean(continueMulti),
         pausedPath: "",
         rescanCount: 0,
         completed: addUnique(autoState.completed, curPath),
         visited: addUnique(autoState.visited, curPath),
         queue: autoState.queue.filter((p) => p !== curPath)
       });
-      status(`本篇《${assignment.title || curPath.split("/").pop()}》已提交成功！`);
-      await sleep(1000);
+      const autoExtended = el("autoExtended") ? el("autoExtended").checked : true;
+      const extendedMode = el("extendedMode")?.value || "stay";
+      let msg = `《${assignment.title || curPath.split("/").pop()}》已提交！`;
+      status(msg);
+      if (autoExtended && !autoState.extendedAttempted?.includes(curPath)) {
+        status(msg + "处理延伸学习…");
+        const ext = await handleExtendedLearning(curPath, assignment.title, extendedMode, token, continueMulti);
+        if (!isStillRunning(token) || ext.status === "stopped") return;
+        if (ext.status === "confirmed") msg += "延伸+10已确认。";
+        else if (ext.status === "attempted") msg += "延伸已触发(待核对)。";
+        else if (ext.status === "expanded") msg += "延伸已展开。";
+        status(msg);
+      }
+      await sleep(700);
       if (!isStillRunning(token)) return;
       const moved = await advanceToNext(token, continueMulti);
       if (!moved) return;
@@ -948,62 +1163,7 @@ async function fillPage(source, choices) {
     host.id = hostId;
     document.documentElement.append(host);
     root = host.attachShadow({mode: "closed"});
-    root.innerHTML = `
-      <style>
-        :host {all:initial;position:fixed;z-index:2147483646;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#24392f;text-size-adjust:100%;}
-        * {box-sizing:border-box;}
-        button,input {font:inherit;font-size:16px;}
-        button {border:1px solid #2c5c42;border-radius:8px;padding:10px 12px;background:#2c5c42;color:white;min-height:44px;cursor:pointer;}
-        button:disabled {opacity:.45;}
-        button.secondary {background:#fff;color:#2c5c42;border-color:#bbc9bb;}
-        button.danger {background:#a53528;border-color:#a53528;color:white;}
-        #panel {width:calc(100vw - 24px);max-width:440px;max-height:72vh;max-height:72dvh;overflow:auto;overflow-wrap:anywhere;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#fafbf6;border:1px solid #c6d1bf;border-radius:14px;padding:16px;box-shadow:0 8px 32px #0003;line-height:1.5;}
-        header,.actions {display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
-        header strong {flex:1;font-size:18px;}
-        .actions {margin:12px 0;}
-        summary {cursor:pointer;min-height:44px;padding:10px 0;font-weight:600;}
-        #analysis {border-top:1px solid #dfe6d8;margin-top:12px;}
-        #status {padding:10px;background:#eaf2e5;border-radius:8px;white-space:pre-wrap;font-size:14px;}
-        #status.error {background:#fff0ea;color:#903e27;}
-        #autoProgress {padding:6px 10px;background:#f0f4eb;border-radius:6px;font-size:13px;color:#3d5847;margin:8px 0;}
-        #title {font-size:17px;}
-        label {display:block;margin-top:12px;}
-        label.check {display:flex;align-items:center;gap:8px;font-size:14px;}
-        input:not([type=checkbox]) {display:block;width:100%;border:1px solid #bdc9bb;border-radius:6px;background:white;color:#24392f;padding:10px;margin:5px 0;}
-        h3 {font-size:15px;margin:8px 0;white-space:pre-wrap;}
-        p {margin:8px 0;}
-        .answer {border-top:1px solid #dfe6d8;padding:10px 0;font-size:14px;}
-        .choice {font-weight:600;}
-        .reason {white-space:pre-wrap;}
-        .muted {font-size:12px;color:#63745e;}
-        .low {color:#a04c26;}
-        [hidden] {display:none!important;}
-      </style>
-      <button id="launcher">答题助手</button>
-      <section id="panel" hidden role="dialog" aria-label="篇篇流萤答题助手">
-        <header><strong>篇篇流萤 · 1.2</strong><button id="close" class="secondary">收起</button></header>
-        <details id="settings"><summary>DeepSeek 设置</summary>
-          <label>API Key<input id="key" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
-          <label>模型<input id="model" value="deepseek-flash" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
-          <label class="check"><input id="autoOnOpen" type="checkbox"> 打开未完成题目页时自动开始</label>
-          <label class="check"><input id="autoContinue" type="checkbox" checked> 完成后自动继续下一篇（多篇连续）</label>
-          <div class="actions"><button id="save">保存设置</button><button id="forget" class="secondary">清除密钥</button></div>
-          <p class="muted">${bookmarklet ? "密钥和答案仅保留在当前页面内存，刷新或关闭页面后清除。" : "设置存入 wBlock 脚本存储。"}仅向官方 DeepSeek 发送文章、题目与选项。</p>
-        </details>
-        <div class="actions">
-          <button id="auto">开始全自动</button>
-          <button id="skip" class="secondary" hidden>跳过本篇继续</button>
-          <button id="read" class="secondary">读取题目</button>
-          <button id="solve" class="secondary" disabled>分析答案</button>
-          <button id="fill" class="secondary" disabled>一键勾选</button>
-          <button id="cancel" class="secondary" hidden>取消</button>
-        </div>
-        <p id="autoProgress" hidden></p>
-        <p id="status" role="status" aria-live="polite">请打开任务列表或题目页。</p><h2 id="title"></h2>
-        <label id="reviewLabel" hidden><input id="review" type="checkbox"> 我已核对低置信度答案</label>
-        <details id="analysis" hidden><summary>答案分析 · 点击展开 / 收起</summary><div id="answers"></div></details>
-        <p class="muted">全自动模式将自动勾选并提交；遇到低置信度（&lt; 80%）题目会跳过提交并暂停等待人工核对。网站验证和登录由你完成。</p>
-      </section>`;
+    root.innerHTML = `<style>:host{all:initial;position:fixed;z-index:2147483646;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#24392f;text-size-adjust:100%}*{box-sizing:border-box}button,input,select{font:inherit;font-size:16px}button{border:1px solid #2c5c42;border-radius:8px;padding:10px 12px;background:#2c5c42;color:#fff;min-height:44px;cursor:pointer}button:disabled{opacity:.45}button.secondary{background:#fff;color:#2c5c42;border-color:#bbc9bb}button.danger{background:#a53528;border-color:#a53528;color:#fff}#panel{width:calc(100vw - 24px);max-width:440px;max-height:72vh;max-height:72dvh;overflow:auto;overflow-wrap:anywhere;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#fafbf6;border:1px solid #c6d1bf;border-radius:14px;padding:16px;box-shadow:0 8px 32px #0003;line-height:1.5}header,.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}header strong{flex:1;font-size:18px}.actions{margin:12px 0}summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:600}#analysis,#extendedBox{border-top:1px solid #dfe6d8;margin-top:12px}#status{padding:10px;background:#eaf2e5;border-radius:8px;white-space:pre-wrap;font-size:14px}#status.error{background:#fff0ea;color:#903e27}#autoProgress{padding:6px 10px;background:#f0f4eb;border-radius:6px;font-size:13px;color:#3d5847;margin:8px 0}#title{font-size:17px}label{display:block;margin-top:12px}label.check{display:flex;align-items:center;gap:8px;font-size:14px}input:not([type=checkbox]),select{display:block;width:100%;border:1px solid #bdc9bb;border-radius:6px;background:#fff;color:#24392f;padding:10px;margin:5px 0;min-height:44px}h3{font-size:15px;margin:8px 0;white-space:pre-wrap}p{margin:8px 0}.answer{border-top:1px solid #dfe6d8;padding:10px 0;font-size:14px}.ext{font-size:13px;margin:6px 0}.ext a{color:#2c5c42}.choice{font-weight:600}.reason{white-space:pre-wrap}.muted{font-size:12px;color:#63745e}.low{color:#a04c26}[hidden]{display:none!important}</style><button id="launcher">答题助手</button><section id="panel" hidden role="dialog" aria-label="篇篇流萤答题助手"><header><strong>篇篇流萤 · 1.3</strong><button id="close" class="secondary">收起</button></header><details id="settings"><summary>DeepSeek 设置</summary><label>API Key<input id="key" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label><label>模型<input id="model" value="deepseek-flash" autocapitalize="none" autocorrect="off" spellcheck="false"></label><label class="check"><input id="autoOnOpen" type="checkbox"> 打开题目页自动开始</label><label class="check"><input id="autoContinue" type="checkbox" checked> 完成后自动下一篇</label><label class="check"><input id="autoExtended" type="checkbox" checked> 自动处理延伸学习(+10分)</label><label>延伸学习跳转<select id="extendedMode"><option value="stay">不跳转(推荐)</option><option value="newtab">新标签页打开</option><option value="navigate">允许直接跳转</option></select></label><div class="actions"><button id="save">保存设置</button><button id="forget" class="secondary">清除密钥</button></div><p class="muted">${bookmarklet ? "密钥仅存于当前页面内存。" : "存入 wBlock 存储。"}仅发送文章与题目至 DeepSeek。</p></details><div class="actions"><button id="auto">开始全自动</button><button id="skip" class="secondary" hidden>跳过本篇继续</button><button id="read" class="secondary">读取题目</button><button id="solve" class="secondary" disabled>分析答案</button><button id="fill" class="secondary" disabled>一键勾选</button><button id="cancel" class="secondary" hidden>取消</button></div><p id="autoProgress" hidden></p><p id="status" role="status" aria-live="polite">请打开任务列表或题目页。</p><h2 id="title"></h2><label id="reviewLabel" hidden><input id="review" type="checkbox"> 我已核对低置信度答案</label><details id="analysis" hidden><summary>答案分析</summary><div id="answers"></div></details><details id="extendedBox" hidden><summary id="extendedSummary">延伸学习记录</summary><div id="extendedList"></div><div class="actions"><button id="clearExt" class="secondary" type="button">清空记录</button></div></details><p class="muted">全自动勾选、确认提交并尝试延伸学习；&lt;80%暂停核对。</p></section>`;
     const openPanel = async () => {
       el("panel").hidden = false; el("launcher").hidden = true;
       if (!autoRunning && (!assignment || assignment.url !== location.href)) await readAssignment();
@@ -1018,15 +1178,22 @@ async function fillPage(source, choices) {
     el("fill").addEventListener("click", fill);
     el("review").addEventListener("change", controls);
     el("cancel").addEventListener("click", () => cancelRequest?.());
+    el("clearExt").addEventListener("click", async () => {
+      if (!autoState) return;
+      await saveAutoState({...autoState, extendedLinks: []});
+      status("已清空延伸记录。");
+    });
     el("save").addEventListener("click", async () => {
       try {
         await setValue("settings", {
           apiKey: el("key").value.trim(),
           model: el("model").value.trim(),
           autoOnOpen: el("autoOnOpen").checked,
-          autoContinue: el("autoContinue").checked
+          autoContinue: el("autoContinue").checked,
+          autoExtended: el("autoExtended").checked,
+          extendedMode: el("extendedMode").value
         });
-        status(bookmarklet ? "设置已保留在当前页面，刷新后需重新填写。" : "设置已保存。");
+        status(bookmarklet ? "已暂存当前页面，刷新后需重填。" : "设置已保存。");
       } catch (error) {status("保存失败：" + error.message, true);}
     });
     el("forget").addEventListener("click", async () => {
@@ -1041,6 +1208,8 @@ async function fillPage(source, choices) {
       el("model").value = settings?.model || "deepseek-flash";
       el("autoOnOpen").checked = typeof settings?.autoOnOpen === "boolean" ? settings.autoOnOpen : !bookmarklet;
       el("autoContinue").checked = typeof settings?.autoContinue === "boolean" ? settings.autoContinue : true;
+      el("autoExtended").checked = typeof settings?.autoExtended === "boolean" ? settings.autoExtended : true;
+      el("extendedMode").value = ["stay", "newtab", "navigate"].includes(settings?.extendedMode) ? settings.extendedMode : "stay";
       el("settings").open = !el("key").value;
     } catch (error) {status("读取设置失败：" + error.message, true);}
     autoState = await loadAutoState();

@@ -2,7 +2,7 @@
 
 Use DeepSeek to explain multiple-choice questions on [篇篇流萤 / Fireflies](https://fireflies.chiculture.org.hk/), review the suggested answers, and select options on your assignment page. The assistant reads the article, questions and options from an individual assignment. You complete website verification and sign in yourself.
 
-This guide covers release 1.2 (wBlock & Android full-auto mode). The desktop extension still displays version 1.0.
+This guide covers release 1.3 (wBlock & Android full-auto mode with double-confirmation auto-submit and +10 extended learning handling). The desktop extension still displays version 1.0.
 
 ## 1. Choose your version
 

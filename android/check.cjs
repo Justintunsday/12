@@ -175,11 +175,13 @@ async function run(browser, platform) {
     <div id="app"></div>
     <script>
       window.submittedIds = [];
+      window.cancelClicks = 0;
+      window.extendedClicks = [];
       const pages = {
         '/app/assignments/2026-10-06': {title: '已完成文章', done: true},
-        '/app/assignments/2026-10-07': {title: '文章一', done: false},
+        '/app/assignments/2026-10-07': {title: '文章一', done: false, inlineConfirm: true, extConfirm: true, extUrl: 'https://chiculture.org.hk/tc/ext-1'},
         '/app/assignments/2026-10-08': {title: '文章二（低置信度）', done: false},
-        '/app/assignments/2026-10-09': {title: '文章三（折叠答题+弹窗）', done: false, tabbed: true, modal: true}
+        '/app/assignments/2026-10-09': {title: '文章三（折叠答题+弹窗）', done: false, tabbed: true, modal: true, extConfirm: false, extUrl: 'https://chiculture.org.hk/tc/ext-3'}
       };
       function nav(path) {
         history.pushState({}, '', path);
@@ -200,7 +202,20 @@ async function run(browser, platform) {
         }
         const info = pages[p];
         if (!info) { app.innerHTML = '<p>Not found</p>'; return; }
+        if (info.done && info.view === 'score') {
+          app.innerHTML = '<a href="/app/assignments">返回列表</a><p>提交成功 得分：50 / 60 分</p><button type="button" id="back-art">回到文章</button>';
+          app.querySelector('a[href="/app/assignments"]').addEventListener('click', (e) => { e.preventDefault(); nav('/app/assignments'); });
+          document.getElementById('back-art').addEventListener('click', () => { info.view = 'article'; render(); });
+          return;
+        }
         const disabled = info.done ? ' disabled' : '';
+        const score = info.extDone ? 60 : 50;
+        const extHtml = info.done && info.extUrl ?
+          ('<section id="adv"><h3>進階閱讀</h3>' +
+            (info.extExpanded
+              ? '<div class="ext-sec"><h4>延伸學習</h4><a id="ext-link" href="' + info.extUrl + '">' + (info.extConfirm ? '前往延伸學習' : '延伸閱讀') + '</a></div>'
+              : '<button type="button" id="ext-toggle" aria-expanded="false">下拉查看延伸學習</button>') +
+          '</section>') : '';
         app.innerHTML =
           '<a href="/app/assignments">返回列表</a>' +
           '<div class="readable"><h1>' + info.title + '</h1><div class="note-content">文章内容：' + info.title + '</div></div>' +
@@ -210,8 +225,10 @@ async function run(browser, platform) {
           '<input type="radio" id="rb_0_1" name="q0" value="1"' + disabled + '><label for="rb_0_1">A. 错</label>' +
           '<input type="radio" id="rb_0_2" name="q0" value="2"' + disabled + '><label for="rb_0_2">B. 对</label></div>' +
           '<button type="submit" id="submit-btn"' + disabled + '>提交答案</button></form></div>' +
-          (info.done ? '<p>提交成功 得分 50</p>' : '') +
-          '<div id="confirm-modal" role="dialog" style="display:none"><button type="button" id="confirm-ok">确认提交</button></div>';
+          (info.done ? '<p>提交成功 得分：' + score + ' / 60 分</p>' : '') +
+          extHtml +
+          '<div id="inline-prompt" style="display:none"><p>是否確定提交答案？</p><button type="button" id="inline-cancel">再看一遍</button><a href="#" id="inline-ok">確認提交</a></div>' +
+          '<div id="confirm-modal" role="dialog" style="display:none"><button type="button" id="modal-cancel">再看一遍</button><button type="button" id="confirm-ok">確認提交</button></div>';
         app.querySelector('a[href="/app/assignments"]').addEventListener('click', (e) => {
           e.preventDefault(); nav('/app/assignments');
         });
@@ -222,15 +239,27 @@ async function run(browser, platform) {
         }
         const finishSubmit = () => {
           info.done = true;
+          info.view = info.inlineConfirm ? 'score' : 'article';
           window.submittedIds.push(p);
           render();
         };
         document.querySelector('form').addEventListener('submit', (e) => {
           e.preventDefault();
-          if (info.modal) document.getElementById('confirm-modal').style.display = 'block';
+          if (info.inlineConfirm) document.getElementById('inline-prompt').style.display = 'block';
+          else if (info.modal) document.getElementById('confirm-modal').style.display = 'block';
           else finishSubmit();
         });
+        document.getElementById('inline-cancel').addEventListener('click', () => { window.cancelClicks++; });
+        document.getElementById('modal-cancel').addEventListener('click', () => { window.cancelClicks++; });
+        document.getElementById('inline-ok').addEventListener('click', (e) => { e.preventDefault(); finishSubmit(); });
         document.getElementById('confirm-ok').addEventListener('click', finishSubmit);
+        const toggle = document.getElementById('ext-toggle');
+        if (toggle) toggle.addEventListener('click', () => { info.extExpanded = true; render(); });
+        const extLink = document.getElementById('ext-link');
+        if (extLink) extLink.addEventListener('click', () => {
+          window.extendedClicks.push(p);
+          if (info.extConfirm) { info.extDone = true; render(); }
+        });
       }
       render();
     </script></body></html>`;
@@ -261,17 +290,25 @@ async function run(browser, platform) {
   await waitStatus('检测到 3 篇未完成文章');
   await enterKey();
   await tap('auto');
-  // Should auto-submit 2026-10-07, then pause on 2026-10-08 due to low confidence (< 80%)
+  // Should auto-submit 2026-10-07 (inline double-confirm + 回到文章 + 下拉查看延伸學習 + stay-mode link), then pause on 2026-10-08
   await waitStatus('低置信度题目');
   assert.equal(new URL(page.url()).pathname, '/app/assignments/2026-10-08');
   assert.deepEqual(await page.evaluate(() => window.submittedIds), ['/app/assignments/2026-10-07']);
+  assert.deepEqual(await page.evaluate(() => window.extendedClicks), ['/app/assignments/2026-10-07']);
+  assert.equal(await page.evaluate(() => window.cancelClicks), 0);
   assert.equal(await page.evaluate(() => window.testAssistantRoot.getElementById('analysis').open), true);
   assert.equal(await page.evaluate(() => window.testAssistantRoot.getElementById('skip').hidden), false);
-  // Tap skip -> should advance to 2026-10-09 (switch tab, fill, submit, confirm modal), return to list, and finish
+  // Tap skip -> should advance to 2026-10-09 (switch tab, fill, submit, confirm modal, unconfirmed ext link), return to list, and finish
   await tap('skip');
   await waitStatus('全自动已完成');
   assert.equal(new URL(page.url()).pathname, '/app/assignments');
   assert.deepEqual(await page.evaluate(() => window.submittedIds), ['/app/assignments/2026-10-07', '/app/assignments/2026-10-09']);
+  assert.deepEqual(await page.evaluate(() => window.extendedClicks), ['/app/assignments/2026-10-07', '/app/assignments/2026-10-09']);
+  assert.equal(await page.evaluate(() => window.cancelClicks), 0);
+  assert.equal(await page.evaluate(() => window.testAssistantRoot.getElementById('extendedBox').hidden), false);
+  const extText = await page.evaluate(() => window.testAssistantRoot.getElementById('extendedList').textContent);
+  assert.match(extText, /已确认\+10.*文章一/);
+  assert.match(extText, /待核对.*文章三/);
   assert.deepEqual(autoApiCalls, ['文章一', '文章二（低置信度）', '文章三（折叠答题+弹窗）']);
 
   // Wrong-site activation must neither mount the panel nor send credentials.

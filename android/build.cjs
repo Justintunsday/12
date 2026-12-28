@@ -8,8 +8,11 @@ const {code} = transformSync(source, {
   loader: 'js', target: 'chrome100', minify: true, charset: 'ascii', legalComments: 'none',
   define: {FIREFLIES_BOOKMARKLET: 'true'}
 });
-const bookmarklet = 'javascript:' + encodeURIComponent('void ' + code.trim());
-assert(bookmarklet.length < 60000, 'Bookmarklet exceeds the mobile installation size budget');
+const raw = 'void ' + code.trim();
+const encoded = encodeURI(raw).replace(/#/g, '%23').replace(/\?/g, '%3F');
+assert.equal(decodeURIComponent(encoded), raw, 'Bookmarklet encoding round-trip mismatch');
+const bookmarklet = 'javascript:' + encoded;
+assert(bookmarklet.length < 60000, `Bookmarklet exceeds the mobile installation size budget (${bookmarklet.length} >= 60000)`);
 const template = fs.readFileSync(path.join(__dirname, 'install.template.html'), 'utf8');
 const outputs = {
   'bookmarklet.txt': bookmarklet + '\n',

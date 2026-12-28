@@ -1,6 +1,6 @@
-# wBlock for iOS 1.2
+# wBlock for iOS 1.3
 
-A userscript edition of Fireflies Reading Assistant for Safari on iPhone and iPad with **multi-article full-auto mode**. It uses wBlock's GM request and storage APIs, with a collapsible panel on Fireflies `/app/*` pages.
+A userscript edition of Fireflies Reading Assistant for Safari on iPhone and iPad with **multi-article full-auto mode**, **double-confirmation auto-submit**, and **+10 extended learning handling**. It uses wBlock's GM request and storage APIs, with a collapsible panel on Fireflies `/app/*` pages.
 
 The same source also builds the [Android Chrome/Edge bookmarklet](../android/README.md). The normal userscript continues to use wBlock's request and storage APIs; the Android build uses native browser requests and page-memory storage.
 
@@ -16,8 +16,12 @@ The same source also builds the [Android Chrome/Edge bookmarklet](../android/REA
 5. Tap the floating **答题助手** (Answer assistant) button. Enter your own DeepSeek API key in **DeepSeek 设置** (Settings) and save it.
 6. Tap **开始全自动** (Start full-auto) on the assignment list or any assignment page:
    - On a list page, it discovers unfinished assignments and navigates through them one by one.
-   - On each assignment page, it waits for the article and options to load, calls DeepSeek, selects all answers, submits the form (handling confirmation dialogs if shown), and automatically moves to the next unfinished assignment.
-   - By default on wBlock, **打开未完成题目页时自动开始** (auto-start on opening an unanswered assignment) and **完成后自动继续下一篇** (auto-continue to next article) are enabled once an API key is saved.
+   - On each assignment page, it waits for the article and options to load, calls DeepSeek, selects all answers, submits the form (handling modal, inline non-modal, morphing, and multi-step double confirmations while ignoring **再看一遍** / cancel buttons), and automatically moves to the next unfinished assignment.
+   - After submission, **自动处理延伸学习(+10分)** (enabled by default) returns to the article (**回到文章**) if needed, expands **下拉查看延伸学习**, and triggers the extended-learning link/button. Choose how redirects are handled under **延伸学习跳转**:
+     - **不跳转(推荐)** (`stay`, default): fires click handlers, captures `window.open` targets, sends same-origin redirect requests with `redirect: "manual"`, prevents leaving the current tab so batch runs keep going, and records external links in **延伸学习记录** (labeled `[已确认+10]` or `[待核对]`).
+     - **新标签页打开** (`newtab`): temporarily sets `target="_blank" rel="noopener"` and clicks (mobile browsers may block popups).
+     - **允许直接跳转** (`navigate`): saves progress before clicking so wBlock can resume the queue when you return to Fireflies (best for single articles).
+   - By default on wBlock, **打开题目页自动开始** (auto-start on opening an unanswered assignment), **完成后自动下一篇** (auto-continue to next article), and **自动处理延伸学习(+10分)** are enabled once an API key is saved.
    - If any question's model confidence is below 80%, full-auto **skips submission and pauses** with **答案分析** expanded so you can review manually or tap **跳过本篇继续** (Skip & continue).
    - Tap **停止全自动** at any time to abort immediately.
 7. Manual controls (**读取题目**, **分析答案**, **一键勾选**) remain available if you prefer step-by-step review without auto-submission.
