@@ -1,4 +1,4 @@
-# Android Chrome / Edge 1.1
+# Android Chrome / Edge 1.2
 
 Use Fireflies Reading Assistant directly in the signed-in assignment tab in Android Chrome or Edge. This edition is a bookmarklet: a saved bookmark whose URL starts with `javascript:`. It bundles the assistant's code and calls DeepSeek directly, without installing an extension or fetching executable code from a remote server.
 
@@ -7,11 +7,10 @@ Use Fireflies Reading Assistant directly in the signed-in assignment tab in Andr
 1. Open [bookmarklet.txt](https://raw.githubusercontent.com/Justintunsday/pianpianliuying/main/android/bookmarklet.txt). Copy the entire single line. The code starts with `javascript:` and is about 26 KB; do not copy just the visible part.
 2. In Chrome or Edge, bookmark an ordinary webpage. Name it **Fireflies Assistant**.
 3. Open the browser's **Bookmarks** menu, find that bookmark, and choose **Edit**. Replace the entire **URL** with the copied code and save. Check that `javascript:` remains at the start.
-4. Open `https://fireflies.chiculture.org.hk/`, complete verification and sign in manually, then open one assignment. Its URL should look like `/app/assignments/2026-10-07`.
-5. With that assignment displayed, tap the address bar, type **Fireflies Assistant**, and tap the saved bookmark suggestion. Opening it through **Bookmarks** is another option if your browser permits bookmarklets there. The assistant opens over the assignment.
+4. Open `https://fireflies.chiculture.org.hk/`, complete verification and sign in manually, then open the assignment list or an assignment page under `/app/`.
+5. With that page displayed, tap the address bar, type **Fireflies Assistant**, and tap the saved bookmark suggestion. Opening it through **Bookmarks** is another option if your browser permits bookmarklets there. The assistant opens over the page.
 6. Enter your own API key in **DeepSeek 设置** (Settings). **保存设置** (Save settings) retains it for the current page only. The default model is `deepseek-flash`; use a model available to your account.
-7. Tap **分析答案** (Analyze answers) and keep the browser in the foreground. Expand **答案分析** (Answer analysis) to review the explanations. Low-confidence answers require the review checkbox before selection.
-8. Tap **一键勾选** (Select answers), collapse the panel, check the website's selections, and submit manually.
+7. Tap **开始全自动** (Start full-auto) to automatically read, analyze, select, and submit (pausing without submitting if any question has < 80% confidence, and continuing across articles when the site navigates in-page without full reload), **or** use **分析答案** and **一键勾选** for manual step-by-step review without auto-submission.
 
 For a copy button, download the repository ZIP from GitHub's **Code → Download ZIP**, extract it, and open `android/install.html` in the browser. That file works without hosting. If clipboard permission is unavailable for a local file, the button selects the code for manual copying. GitHub's source-file view does not run the HTML installer.
 
@@ -23,7 +22,7 @@ API keys, settings and cached answers remain in memory in the assignment tab. Th
 
 The bookmarklet runs in the website's page context, which does not provide extension-level isolation from that website. Use it on the trusted Fireflies assignment site. It sends the article title, article text, questions and options to `https://api.deepseek.com/chat/completions`. Requests omit cookies and referrer information, reject redirects, support cancellation, and time out after four minutes. The initial activation checks the exact HTTPS origin and assignment path.
 
-Before selecting options, it checks that the article, questions and options still match the analyzed assignment. It verifies selections after asynchronous form updates and never submits the form.
+Before selecting options, it checks that the article, questions and options still match the analyzed assignment. It verifies selections after asynchronous form updates. Manual **一键勾选** never submits the form; **开始全自动** submits automatically only when every answer meets the >= 80% confidence threshold and pauses on low-confidence answers for manual review.
 
 ## Troubleshooting
 

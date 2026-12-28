@@ -2,7 +2,7 @@
 
 Use DeepSeek to explain multiple-choice questions on [篇篇流萤 / Fireflies](https://fireflies.chiculture.org.hk/), review the suggested answers, and select options on your assignment page. The assistant reads the article, questions and options from an individual assignment. You complete website verification and sign in yourself.
 
-This guide covers release 1.1. The desktop extension still displays version 1.0.
+This guide covers release 1.2 (wBlock & Android full-auto mode). The desktop extension still displays version 1.0.
 
 ## 1. Choose your version
 
@@ -43,9 +43,7 @@ If copying the raw text is difficult, [download the repository ZIP](https://gith
 2. Tap the address bar, type **Fireflies Assistant**, and tap the saved bookmark suggestion. If your browser allows it, you can also open the bookmark from **Bookmarks**. The assistant panel should appear over the assignment.
 3. Expand **DeepSeek 设置** (Settings), enter your API key and model name, and tap **保存设置** (Save settings).
 4. Check the article title and question count. If needed, tap **读取题目** (Read questions).
-5. Tap **分析答案** (Analyze answers). Keep this tab in the foreground while it runs.
-6. Expand **答案分析** (Answer analysis) and read the explanations. If a low-confidence review checkbox appears, check the answers before ticking it.
-7. Tap **一键勾选** (Select answers), then **收起** (Collapse). Check the selections on the website and submit manually.
+5. Tap **开始全自动** (Start full-auto) to automatically read, analyze, fill, and submit (pausing without submitting on < 80% confidence, and continuing across articles in-page), or use **分析答案** + **一键勾选** to review and submit manually. Keep this tab in the foreground while it runs.
 
 **Each time the assignment reloads or closes, the Android key and answers are cleared.** Run the bookmark again and re-enter the key. Running it twice on the same loaded page reopens the existing panel.
 
@@ -89,12 +87,11 @@ See the [desktop extension guide](chrome-extension/README.md) for additional det
 
 ### Use on an assignment
 
-1. In Safari, sign in to Fireflies and open your assignment. Reload the page after installing the script.
+1. In Safari, sign in to Fireflies and open the assignment list or an assignment page. Reload the page after installing the script.
 2. Tap the floating **答题助手** (Answer assistant) button.
-3. Expand **DeepSeek 设置** (Settings), enter your API key and model name, and tap **保存设置** (Save settings).
-4. Tap **读取题目** (Read questions), then **分析答案** (Analyze answers). Keep Safari in the foreground.
-5. Expand **答案分析** (Answer analysis), review the explanations, and complete the review checkbox if one appears.
-6. Tap **一键勾选** (Select answers), then **收起** (Collapse). Open the website's answer tab if needed, check the selections, and submit manually.
+3. Expand **DeepSeek 设置** (Settings), enter your API key and model name, and tap **保存设置** (Save settings). By default, **打开未完成题目页时自动开始** and **完成后自动继续下一篇** are enabled.
+4. Tap **开始全自动** (Start full-auto) to automatically scan unfinished assignments, read, analyze, fill, submit, and move on to the next unfinished assignment. Keep Safari in the foreground.
+5. Whenever any question has confidence below 80%, full-auto skips submission and pauses with **答案分析** expanded for manual review; you can review and submit manually or tap **跳过本篇继续** (Skip & continue). Tap **停止全自动** at any time to stop. Manual buttons (**读取题目**, **分析答案**, **一键勾选**) remain available.
 
 Settings and cached answers are stored through wBlock's per-script storage. **清除密钥** (Clear key) removes this script's saved settings. See the [iOS guide](wblock/README.md) for permissions and storage details.
 

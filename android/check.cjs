@@ -168,18 +168,124 @@ async function run(browser, platform) {
   await tap('solve'); await waitStatus('接口连接失败');
   assert.equal(await disabled('fill'), true);
 
+  // End-to-end multi-article SPA full-auto test:
+  // List page (4 items: 1 done, 1 normal, 1 low-confidence, 1 hidden-tab + confirm-modal)
+  blockApi = false;
+  const spaHtml = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fireflies SPA</title></head><body>
+    <div id="app"></div>
+    <script>
+      window.submittedIds = [];
+      const pages = {
+        '/app/assignments/2026-10-06': {title: '已完成文章', done: true},
+        '/app/assignments/2026-10-07': {title: '文章一', done: false},
+        '/app/assignments/2026-10-08': {title: '文章二（低置信度）', done: false},
+        '/app/assignments/2026-10-09': {title: '文章三（折叠答题+弹窗）', done: false, tabbed: true, modal: true}
+      };
+      function nav(path) {
+        history.pushState({}, '', path);
+        render();
+      }
+      function render() {
+        const p = location.pathname;
+        const app = document.getElementById('app');
+        if (p === '/app/assignments') {
+          app.innerHTML = '<h1>文章列表</h1>' + Object.entries(pages).map(([href, info]) =>
+            '<div class="card"><span>' + info.title + ' - ' + (info.done ? '已完成 50/50分' : '尚未阅读') + '</span>' +
+            '<a href="' + href + '">' + (info.done ? '查看答案' : '阅读文章并答题') + '</a></div>'
+          ).join('');
+          app.querySelectorAll('a').forEach((a) => a.addEventListener('click', (e) => {
+            e.preventDefault(); nav(new URL(a.href).pathname);
+          }));
+          return;
+        }
+        const info = pages[p];
+        if (!info) { app.innerHTML = '<p>Not found</p>'; return; }
+        const disabled = info.done ? ' disabled' : '';
+        app.innerHTML =
+          '<a href="/app/assignments">返回列表</a>' +
+          '<div class="readable"><h1>' + info.title + '</h1><div class="note-content">文章内容：' + info.title + '</div></div>' +
+          (info.tabbed ? '<button type="button" id="tab-quiz">答题</button>' : '') +
+          '<div id="quiz-wrap"' + (info.tabbed ? ' style="display:none"' : '') + '>' +
+          '<form><div class="card"><h5><span class="note-content">第 1 题</span></h5>' +
+          '<input type="radio" id="rb_0_1" name="q0" value="1"' + disabled + '><label for="rb_0_1">A. 错</label>' +
+          '<input type="radio" id="rb_0_2" name="q0" value="2"' + disabled + '><label for="rb_0_2">B. 对</label></div>' +
+          '<button type="submit" id="submit-btn"' + disabled + '>提交答案</button></form></div>' +
+          (info.done ? '<p>提交成功 得分 50</p>' : '') +
+          '<div id="confirm-modal" role="dialog" style="display:none"><button type="button" id="confirm-ok">确认提交</button></div>';
+        app.querySelector('a[href="/app/assignments"]').addEventListener('click', (e) => {
+          e.preventDefault(); nav('/app/assignments');
+        });
+        if (info.tabbed) {
+          document.getElementById('tab-quiz').addEventListener('click', () => {
+            document.getElementById('quiz-wrap').style.display = 'block';
+          });
+        }
+        const finishSubmit = () => {
+          info.done = true;
+          window.submittedIds.push(p);
+          render();
+        };
+        document.querySelector('form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          if (info.modal) document.getElementById('confirm-modal').style.display = 'block';
+          else finishSubmit();
+        });
+        document.getElementById('confirm-ok').addEventListener('click', finishSubmit);
+      }
+      render();
+    </script></body></html>`;
+  await page.unroute('https://fireflies.chiculture.org.hk/**');
+  await page.route('https://fireflies.chiculture.org.hk/**', (route) => route.fulfill({
+    contentType: 'text/html; charset=utf-8', body: spaHtml
+  }));
+  await page.unroute(apiUrl);
+  const autoApiCalls = [];
+  await page.route(apiUrl, async (route) => {
+    const req = route.request();
+    const headers = {'Access-Control-Allow-Origin': 'https://fireflies.chiculture.org.hk',
+      'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': 'POST'};
+    if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+    const payload = req.postDataJSON();
+    const userMsg = JSON.parse(payload.messages[1].content);
+    autoApiCalls.push(userMsg.title);
+    const conf = userMsg.title.includes('低置信度') ? 0.5 : 0.95;
+    await route.fulfill({status: 200, contentType: 'application/json', headers,
+      body: JSON.stringify({choices: [{finish_reason: 'stop', message: {
+        content: JSON.stringify({answers: [{question_number: 1, option_id: 'rb_0_2', reason: '依据正文', confidence: conf}]})
+      }}]})
+    });
+  });
+
+  await page.goto('https://fireflies.chiculture.org.hk/app/assignments');
+  await page.evaluate((url) => {location.href = url;}, bookmarklet);
+  await waitStatus('检测到 3 篇未完成文章');
+  await enterKey();
+  await tap('auto');
+  // Should auto-submit 2026-10-07, then pause on 2026-10-08 due to low confidence (< 80%)
+  await waitStatus('低置信度题目');
+  assert.equal(new URL(page.url()).pathname, '/app/assignments/2026-10-08');
+  assert.deepEqual(await page.evaluate(() => window.submittedIds), ['/app/assignments/2026-10-07']);
+  assert.equal(await page.evaluate(() => window.testAssistantRoot.getElementById('analysis').open), true);
+  assert.equal(await page.evaluate(() => window.testAssistantRoot.getElementById('skip').hidden), false);
+  // Tap skip -> should advance to 2026-10-09 (switch tab, fill, submit, confirm modal), return to list, and finish
+  await tap('skip');
+  await waitStatus('全自动已完成');
+  assert.equal(new URL(page.url()).pathname, '/app/assignments');
+  assert.deepEqual(await page.evaluate(() => window.submittedIds), ['/app/assignments/2026-10-07', '/app/assignments/2026-10-09']);
+  assert.deepEqual(autoApiCalls, ['文章一', '文章二（低置信度）', '文章三（折叠答题+弹窗）']);
+
   // Wrong-site activation must neither mount the panel nor send credentials.
-  const before = requests.length;
+  const before = autoApiCalls.length;
   await page.route('https://example.org/**', (route) => route.fulfill({contentType:'text/html', body:'<p>Other site</p>'}));
   await page.goto('https://example.org/');
   const dialog = page.waitForEvent('dialog').then((dialog) => dialog.dismiss());
   await page.evaluate((url) => {location.href = url;}, bookmarklet);
   await dialog;
   assert.equal(await page.locator('#fireflies-android-host').count(), 0);
-  assert.equal(requests.length, before);
+  assert.equal(autoApiCalls.length, before);
   assert.deepEqual(errors, []);
   await context.close();
-  console.log(`${platform.name}: mobile UI, request privacy, async selection, review gate, stale page, HTTP/network errors, cancel, timeout, reload and URL scope passed.`);
+  console.log(`${platform.name}: mobile UI, request privacy, async selection, review gate, stale page, HTTP/network errors, cancel, timeout, reload, multi-article full-auto and URL scope passed.`);
 }
 
 (async () => {
